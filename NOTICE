@@ -1,6 +1,17 @@
 IceRoot programs
+Copyright (C) 2026 Mono Labs R&D LLC
 
-Copyright 2026 IceRoot contributors.
+IceRoot programs is licensed as follows. The scripts, schemas, tests and
+configuration are licensed under the Apache License, Version 2.0 (see LICENSE).
+The program records, statements, bindings and documentation are licensed under
+Creative Commons Attribution 4.0 International. The licence of each path is
+listed in REUSE.toml.
 
-Licensed under the Apache License, Version 2.0. See LICENSE.
+Mono Labs R&D LLC
+28 Geary St STE 650, Suite 568
+San Francisco, CA 94108
+legal@mono-labs.org
+
+The names and logos of IceRoot are not licensed. See TRADEMARK.md.
+
 The scripts use the Python standard library and include no bundled third-party code.

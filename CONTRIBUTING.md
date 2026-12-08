@@ -1,6 +1,21 @@
 # Contributing
 
-Propose changes by pull request. Include the program, evidence, amount in base units, eligibility and related-party disclosure. Do not include unpublished vulnerability details, secrets or personal information. Use [private reporting](https://github.com/iceroot-network/.github/security/advisories/new) for vulnerabilities.
+## Licence of contributions
+
+Outside pull requests are not merged yet. We need a contributor licence
+agreement first, and it is not live. When it is live, you will sign it once
+before your first pull request can be merged. Until then, please do not open
+pull requests with code, text or other files.
+
+Issues are welcome. Please open one for a bug, a question or an idea. Private
+security reports are welcome too. Send them as [SECURITY.md](SECURITY.md)
+describes. Do not put exploit details in a public issue.
+
+Everything in this repository is licensed as the [README](README.md) says.
+
+## Changes by pull request
+
+Maintainers propose changes by pull request. Include the program, evidence, amount in base units, eligibility and related-party disclosure. Do not include unpublished vulnerability details, secrets or personal information. Use [private reporting](https://github.com/iceroot-network/.github/security/advisories/new) for vulnerabilities.
 
 Read [the program rules](README.md), [the data format](FORMAT.md) and the relevant folder README. Match each filename to its record id. Accepted bounty metadata and the entry share an id. Retain rejected and cancelled records. Do not change a settled record or silently replace a signed link. Add a new link revision and allow seven days.
 
