@@ -1,0 +1,34 @@
+version = 1
+SPDX-PackageName = "IceRoot programs"
+SPDX-PackageSupplier = "Mono Labs R&D LLC <legal@mono-labs.org>"
+SPDX-PackageDownloadLocation = "https://github.com/iceroot-network/programs"
+
+# Default: scripts, schemas, tests, configuration, workflows and metadata.
+[[annotations]]
+path = ["**", "*"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Mono Labs R&D LLC"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Records, statements, bindings, program definitions and documentation.
+[[annotations]]
+path = [
+  "*.md",
+  "bindings/**",
+  "bounties/**",
+  "entries/**",
+  "genesis/**",
+  "programs/**",
+  "statements/**",
+  "schemas/README.md",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Mono Labs R&D LLC"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# Brand assets: all rights reserved.
+[[annotations]]
+path = ["banner.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Mono Labs R&D LLC"
+SPDX-License-Identifier = "LicenseRef-MonoLabs-AllRightsReserved"

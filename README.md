@@ -10,7 +10,7 @@
 
 <p>
   <a href="https://github.com/iceroot-network/programs/actions/workflows/validate.yml"><img src="https://github.com/iceroot-network/programs/actions/workflows/validate.yml/badge.svg" alt="Validate Records" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0e202c?style=flat&labelColor=07121b&color=52c9e4" alt="Apache-2.0 License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0_%2B_CC--BY--4.0-0e202c?style=flat&labelColor=07121b&color=52c9e4" alt="Apache-2.0 and CC-BY-4.0 License" /></a>
   <a href="https://docs.iceroot.com/core/cryptography/"><img src="https://img.shields.io/badge/Post--Quantum-ML--DSA--65-0e202c?style=flat&labelColor=07121b&color=52c9e4" alt="Post-Quantum ML-DSA-65" /></a>
   <a href="https://docs.iceroot.com/network/status/"><img src="https://img.shields.io/badge/Status-Pre--Mainnet_Record-0e202c?style=flat&labelColor=07121b&color=8adff2" alt="Pre-Mainnet Record" /></a>
 </p>
@@ -165,4 +165,19 @@ Pull requests and pushes execute these checks automatically via [validate.yml](.
 - **Documentation:** [Program list](https://docs.iceroot.com/programs/) · [Bounty program](https://docs.iceroot.com/programs/bounties/) · [ROOT supply & distribution](https://docs.iceroot.com/network/root/) · [Record format](FORMAT.md) · [Automation](BOT.md)
 - **Security:** See [SECURITY.md](SECURITY.md) for private vulnerability reporting and disclosure timelines.
 - **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [FORMAT.md](FORMAT.md).
-- **License:** [Apache-2.0](LICENSE). See [NOTICE](NOTICE).
+- **License:** see the [License](#license) section below. See also [NOTICE](NOTICE).
+
+## License
+
+The scripts are licensed under the [Apache License, Version 2.0](LICENSE)
+(Apache-2.0). The program records and documents are licensed under
+[Creative Commons Attribution 4.0 International](LICENSES/CC-BY-4.0.txt)
+(CC-BY-4.0). [REUSE.toml](REUSE.toml) lists every path.
+
+The IceRoot name and logos are all rights reserved. See
+[TRADEMARK.md](TRADEMARK.md). Copyright notices are in
+[COPYRIGHT.md](COPYRIGHT.md).
+
+The scripts were already Apache-2.0 in earlier releases. From this version on,
+the program records and documents are stated to be CC-BY-4.0, and the IceRoot
+name and logos are stated to be all rights reserved.
