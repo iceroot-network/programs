@@ -1,0 +1,130 @@
+// Command verify_link signs or verifies the GitHub account-link text of the Programs repository
+// with the IceRoot Go SDK. It uses only the SDK's public API.
+//
+//	go run . generate -network network.json -github-id 9999999999 -date 2030-01-01T00:00:00Z
+//	    makes a fresh disposable testnet account, signs the exact link text and prints the
+//	    {"testnet_address", "signed_at", "message", "public_key", "signature"} JSON that a
+//	    contributor posts after "/bounty link". The seed is random and never kept.
+//	go run . verify -network network.json -github-id 9999999999 < link.json
+//	    reads that JSON (or a whole binding record) and checks the text, the derived address and
+//	    the ML-DSA-65 signature. It exits non-zero on any mismatch.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	iceroot "github.com/iceroot-network/sdk-go"
+)
+
+type link struct {
+	TestnetAddress string `json:"testnet_address"`
+	SignedAt       string `json:"signed_at"`
+	Message        string `json:"message"`
+	PublicKey      string `json:"public_key"`
+	Signature      string `json:"signature"`
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "error:", err)
+	os.Exit(1)
+}
+
+// addressOf is the address the chain derives from a public key. The SDK states it in the sign-in
+// message it builds for that key, so the message is built and its Address line read.
+func addressOf(ctx context.Context, chain *iceroot.IDChain, publicKey string) (string, error) {
+	message, err := chain.BuildSignIn(ctx, iceroot.SignInRequest{Origin: "https://link.invalid", PublicKey: publicKey,
+		Nonce: strings.Repeat("00", 32), IssuedAt: 1_790_000_000, ExpiresAt: 1_790_000_300})
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(message, "\n") {
+		if address, ok := strings.CutPrefix(line, "Address: "); ok {
+			return address, nil
+		}
+	}
+	return "", fmt.Errorf("no address line in the derived message")
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		fail(fmt.Errorf("usage: verify_link generate|verify -network network.json -github-id N [-date T]"))
+	}
+	fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
+	networkPath := fs.String("network", "network.json", "the network description")
+	githubID := fs.Uint64("github-id", 0, "numeric GitHub user id")
+	date := fs.String("date", "", "UTC signing time, YYYY-MM-DDTHH:MM:SSZ (generate only)")
+	_ = fs.Parse(os.Args[2:])
+	ctx := context.Background()
+	network, err := os.ReadFile(*networkPath)
+	if err != nil {
+		fail(err)
+	}
+	sdk, err := iceroot.New(ctx)
+	if err != nil {
+		fail(err)
+	}
+	defer sdk.Close(ctx)
+	chain, err := sdk.LoadIDChain(ctx, iceroot.IDDevnet(), network)
+	if err != nil {
+		fail(err)
+	}
+	defer chain.Release(ctx)
+	text := func(address, at string) string {
+		return fmt.Sprintf("IceRoot GitHub link v1\nGitHub user id: %d\nAccount: %s\nDate: %s", *githubID, address, at)
+	}
+	switch os.Args[1] {
+	case "generate":
+		seed := make([]byte, 32)
+		if _, err = rand.Read(seed); err != nil {
+			fail(err)
+		}
+		account, err := sdk.IDAccountFromSeed(ctx, chain, seed)
+		if err != nil {
+			fail(err)
+		}
+		defer account.Release(ctx)
+		message := text(account.Address, *date)
+		signature, err := account.SignMessage(ctx, chain, []byte(message))
+		if err != nil {
+			fail(err)
+		}
+		out, _ := json.Marshal(link{account.Address, *date, message, signature.PublicKey, signature.Signature})
+		fmt.Println(string(out))
+	case "verify":
+		var l link
+		if err = json.NewDecoder(os.Stdin).Decode(&l); err != nil {
+			fail(err)
+		}
+		if l.Message != text(l.TestnetAddress, l.SignedAt) {
+			fail(fmt.Errorf("the signed text is not the documented link text"))
+		}
+		if _, err = hex.DecodeString(l.PublicKey); err != nil {
+			fail(fmt.Errorf("public key is not hex: %w", err))
+		}
+		ok, err := chain.VerifyMessage(ctx, []byte(l.Message), iceroot.MessageSignature{PublicKey: l.PublicKey, Signature: l.Signature, Algorithm: "ml-dsa-65"})
+		if err != nil {
+			fail(err)
+		}
+		if !ok {
+			fail(fmt.Errorf("signature does not verify"))
+		}
+		// The derived address: the account made from this public key must be the stated one.
+		derived, err := addressOf(ctx, chain, l.PublicKey)
+		if err != nil {
+			fail(err)
+		}
+		if derived != l.TestnetAddress {
+			fail(fmt.Errorf("the public key derives %s, not %s", derived, l.TestnetAddress))
+		}
+		fmt.Println("link verified")
+	default:
+		fail(fmt.Errorf("unknown command %q", os.Args[1]))
+	}
+}

@@ -47,6 +47,24 @@ class Records(unittest.TestCase):
                 entry["amount"] = value
                 check(entry, schema)
 
+    def test_real_sdk_key_and_signature_fit_the_binding_schema(self):
+        # Made once with the Go SDK on the official testnet identity (see bindings/README.md).
+        real = self.data["bindings"]["LINK-9999999998-0001"]
+        self.assertEqual((len(real["public_key"]), len(real["signature"])), (3904, 6618))
+        self.assertTrue(real["testnet_address"].startswith("tice1") and len(real["testnet_address"]) == 63)
+        schema = load(REPO / "schemas/binding.schema.json")
+        check(real, schema)
+        base64_key, base64_signature = "A" * 2604, "A" * 4412
+        for key, signature in ((base64_key, base64_signature), ("a" * 8192, "a" * 16384)):
+            other = copy.deepcopy(real)
+            other["public_key"], other["signature"] = key, signature
+            check(other, schema)
+        for field, size in (("public_key", 8193), ("signature", 16385)):
+            other = copy.deepcopy(real)
+            other[field] = "a" * size
+            with self.assertRaisesRegex(Invalid, "too long"):
+                check(other, schema)
+
     def test_unknown_fields(self):
         self.entry["extra"] = 1
         with self.assertRaisesRegex(Invalid, "unknown fields"):

@@ -86,12 +86,12 @@
     "public_key": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 2000
+      "maxLength": 8192
     },
     "signature": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 2000
+      "maxLength": 16384
     },
     "status": {
       "enum": [
