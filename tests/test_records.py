@@ -221,7 +221,12 @@ class Records(unittest.TestCase):
 
     def test_team_excluded(self):
         self.config["team_ids"] = [9999999999]
+        self.entry.update(status="proposed", approval=None)
         self.invalid("team members cannot earn")
+
+    def test_joining_the_team_keeps_earlier_approved_reward_valid(self):
+        self.config["team_ids"] = [9999999999]
+        validate_data(self.data, self.config, True)
 
     def test_bounty_rates_enforced(self):
         self.data["bounties"]["DEV-0001"]["rating"] = "tier-2"
