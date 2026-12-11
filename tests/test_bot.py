@@ -249,6 +249,38 @@ class Bot(unittest.TestCase):
         self.assertEqual(binding["status"], "pending")
         self.assertIsNone(binding["mainnet"])
 
+    def test_real_sdk_link_survives_the_collector(self):
+        """A key and signature made by the Go SDK on the testnet identity (3,904 and 6,618 hex
+        characters) must become a pending binding through the whole scan, schema check included."""
+        fixture = load(REPO / "bindings/examples/LINK-9999999998-0001.json")
+        self.assertEqual((len(fixture["public_key"]), len(fixture["signature"])), (3904, 6618))
+        user = fixture["github_user_id"]
+        payload = {k: fixture[k] for k in ("testnet_address", "signed_at", "message", "public_key", "signature")}
+        self.issue["user"]["id"] = self.claim["user"]["id"] = user
+        self.approval["body"] = f"/bounty approve {user} 9"
+        link = {"id": 11, "user": {"id": user}, "html_url": self.issue["html_url"] + "#issuecomment-11",
+                "created_at": "2030-01-02T00:00:00Z", "updated_at": "2030-01-02T00:00:00Z",
+                "body": "/bounty link\n" + json.dumps(payload)}
+        comments, events, issue = [self.claim, self.approval, link], self.events, self.issue
+
+        class Source(PublicAPI):
+            def pages(self, path, **query):
+                if path == "/orgs/iceroot-network/repos":
+                    return iter([{"full_name": "iceroot-network/example", "private": False}])
+                if path.endswith("/comments"):
+                    return iter(comments)
+                if path.endswith("/events"):
+                    return iter(events)
+                return iter([issue])
+        schemas = {folder: load(REPO / "schemas" / f"{kind}.schema.json")
+                   for folder, kind in (("entries", "entry"), ("bounties", "bounty"), ("bindings", "binding"))}
+        notes = scan(Source(), self.data, self.config, schemas)
+        self.assertEqual(notes, [])
+        binding = self.data["bindings"][f"LINK-{user}-0001"]
+        self.assertEqual((binding["status"], binding["public_key"], binding["signature"]),
+                         ("pending", payload["public_key"], payload["signature"]))
+        self.assertIn("DEV-0001", self.data["entries"])
+
     def test_monthly_before_mainnet_contains_no_transfers(self):
         self.propose()
         entry = self.data["entries"]["DEV-0001"]
