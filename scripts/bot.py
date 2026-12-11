@@ -10,11 +10,11 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from schema import Invalid, check, instant, load, require
-from validate import ROOT, RATES, binding_at, budget_period, validate, validate_data
+from validate import ROOT, binding_at, budget_period, month_end, rates_at, recognition_month, statement_periods, validate, validate_data
 
 LABELS = {"bounty: critical": "critical", "bounty: high": "high", "bounty: medium": "medium", "bounty: low": "low",
           "bounty: confirmed bug": "bug", "bounty: tier 1": "tier-1", "bounty: tier 2": "tier-2",
@@ -22,6 +22,11 @@ LABELS = {"bounty: critical": "critical", "bounty: high": "high", "bounty: mediu
 # Private reports can be filed through the organisation's .github repository, so a
 # published advisory may live there instead of in the affected repository.
 ADVISORY_FALLBACK = "iceroot-network/.github"
+
+
+class Upstream(OSError):
+    """GitHub could not answer (outage, rate limit, refused token). Unlike a finding about one
+    contribution, it stops the run, so a partial scan is never taken for a complete one."""
 
 
 class GitHub:
@@ -44,7 +49,11 @@ class GitHub:
             with urlopen(request, timeout=30) as response:
                 return json.load(response)
         except HTTPError as error:
-            raise Invalid(f"GitHub API {method} {path.split('?')[0]} returned {error.code}") from None
+            message = f"GitHub API {method} {path.split('?')[0]} returned {error.code}"
+            error.close()
+            if error.code in {404, 410, 451}:  # the item is not there: an answer, not an outage
+                raise Invalid(message) from None
+            raise Upstream(message) from None
 
     def pages(self, path, **query):
         for page in range(1, 10001):
@@ -68,37 +77,59 @@ def trusted_label(issue, events, label, maintainers):
 
 def command(comment, prefix):
     body = comment.get("body", "").strip()
-    if not body.startswith(prefix + "\n"):
+    # The command line may end in LF or CRLF; the JSON after it is passed on untouched.
+    match = re.match(re.escape(prefix) + r"\r?\n", body)
+    if match is None:
         return None
     try:
-        result = json.loads(body[len(prefix) + 1:])
+        result = json.loads(body[match.end():])
     except (ValueError, TypeError):
         raise Invalid(f"invalid command JSON in comment {comment['id']}") from None
     require(isinstance(result, dict), "command must contain a JSON object")
     return result
 
 
-def approved_claim(comments, maintainers, item_author, security=False):
-    claims = [(c, command(c, "/bounty claim")) for c in comments]
-    claims = [(c, payload) for c, payload in claims if payload is not None]
+def claim_declaration(payload):
+    require(set(payload) == {"related_party", "relationship", "team_member", "advisory"}, "unknown or missing claim fields")
+    require(type(payload["related_party"]) is bool and type(payload["team_member"]) is bool,
+            "claim declarations must be booleans")
+    require(payload["relationship"] is None or isinstance(payload["relationship"], str), "invalid relationship")
+    require(payload["related_party"] == bool(payload["relationship"] and payload["relationship"].strip()),
+            "related-party relationship must be stated")
+    require(not payload["team_member"], "team members cannot earn")
+
+
+def approved_claim(comments, maintainers, item_author, security=False, diagnostics=None):
+    """The one claim a maintainer approved. Another participant's malformed claim never blocks it:
+    only the approved claim's declaration must be valid, and the others are reported separately."""
+    claims = []
+    for comment in comments:
+        try:
+            payload = command(comment, "/bounty claim")
+        except Invalid as error:
+            if diagnostics is not None:
+                diagnostics.append(str(error))
+            continue
+        if payload is not None:
+            claims.append((comment, payload))
     require(bool(claims), "claim comment missing")
     approved = []
     for comment, payload in claims:
-        require(set(payload) == {"related_party", "relationship", "team_member", "advisory"}, "unknown or missing claim fields")
-        require(type(payload["related_party"]) is bool and type(payload["team_member"]) is bool,
-                "claim declarations must be booleans")
-        require(payload["relationship"] is None or isinstance(payload["relationship"], str), "invalid relationship")
-        require(payload["related_party"] == bool(payload["relationship"] and payload["relationship"].strip()),
-                "related-party relationship must be stated")
-        require(not payload["team_member"], "team members cannot earn")
         uid = comment["user"]["id"]
         if not security and uid != item_author:
             continue
         approvals = [c for c in comments if c["user"]["id"] in maintainers
                      and c.get("body", "").strip() == f"/bounty approve {uid} {comment['id']}"
                      and instant(c["created_at"]) >= instant(comment["updated_at"])]
-        if approvals:
-            approved.append((comment, payload))
+        if not approvals:
+            try:
+                claim_declaration(payload)
+            except Invalid as error:
+                if diagnostics is not None:
+                    diagnostics.append(f"comment {comment['id']}: {error}")
+            continue
+        claim_declaration(payload)
+        approved.append((comment, payload))
     require(len(approved) == 1, "exactly one current claim needs maintainer approval")
     return approved[0]
 
@@ -119,7 +150,7 @@ def next_id(data, program):
     return f"{program}-{max(numbers, default=0) + 1:04d}"
 
 
-def propose_item(api, repo, issue, comments, events, data, config):
+def propose_item(api, repo, issue, comments, events, data, config, notes=None):
     source = issue["html_url"]
     if any(b["source"] == source for b in data["bounties"].values()):
         return
@@ -133,18 +164,21 @@ def propose_item(api, repo, issue, comments, events, data, config):
     kind = "security" if security else "bug" if rating == "bug" else "contribution"
     program = {"security": "SEC", "bug": "BUG", "contribution": "DEV"}[kind]
     duplicate = trusted_label(issue, events, "bounty: duplicate", maintainers)
-    claim, payload = approved_claim(comments, maintainers, issue["user"]["id"], security)
+    claim, payload = approved_claim(comments, maintainers, issue["user"]["id"], security, notes)
     uid = claim["user"]["id"]
     require(uid not in config["team_ids"], "team members cannot earn")
     require(trusted_label(issue, events, "bounty: approved", maintainers) or duplicate,
             "maintainer acceptance label missing")
     if kind == "contribution" and rating not in {"posted", "credit", "none"}:
         require("pull_request" in issue, "contribution reward needs a merged pull request")
+    accepted_at = None
     if "pull_request" in issue:
         pull = api.request(f"/repos/{repo}/pulls/{issue['number']}")
         require(pull.get("merged_at"), "pull request is not merged")
+        accepted_at = pull["merged_at"]
     elif not security:
         require(issue["state"] == "closed", "bug or posted task must be closed as accepted")
+        accepted_at = issue.get("closed_at")
     advisory = None
     if security:
         require(isinstance(payload["advisory"], str), "public advisory id required")
@@ -163,8 +197,11 @@ def propose_item(api, repo, issue, comments, events, data, config):
         require(len(offers) == 1, "posted task requires one unedited prior maintainer offer")
         amount = int(offers[0]["body"].strip().split()[-1]) * ROOT
         require(amount <= 12500 * ROOT, "posted amount exceeds cap")
-    else:
-        amount = RATES[rating] * ROOT
+    # Recognition follows verified acceptance: a claim posted before the merge, close or
+    # publication is dated at that later moment, which also decides its budget year and rate.
+    when = max(x for x in (claim["updated_at"], accepted_at, advisory["published_at"] if advisory else None) if x)
+    if rating != "posted":
+        amount = rates_at(when)[rating] * ROOT
     key = next_id(data, program)
     duplicate_of = None
     if duplicate:
@@ -172,7 +209,6 @@ def propose_item(api, repo, issue, comments, events, data, config):
                  and re.fullmatch(r"/bounty duplicate https://github.com/iceroot-network/[^\s]+", c.get("body", "").strip())]
         require(len(links) == 1, "duplicate needs a maintainer reference")
         duplicate_of = links[0]
-    when = max(claim["updated_at"], advisory["published_at"] if advisory else claim["updated_at"])
     record = {"schema_version": 1, "example": False, "id": key, "recorded_at": when,
               "entry": key if amount and not duplicate else None, "source": source, "github_user_id": uid,
               "kind": kind, "rating": rating, "amount": str(amount),
@@ -187,6 +223,19 @@ def propose_item(api, repo, issue, comments, events, data, config):
                  "status": "proposed", "related_party": payload["related_party"], "relationship": payload["relationship"],
                  "evidence": [source] + ([advisory["url"]] if advisory else []), "binding": None,
                  "payment": None, "fingerprint": None, "memo": None, "approval": None, "receipt": None}
+        # Queue instead of reserving a yearly cap when the program no longer takes new rewards, or when
+        # an older reward of the same pool is still waiting: those go first, promoted through review.
+        reason = None
+        if data["programs"][program]["status"] != "open":
+            reason = f"program {program} is {data['programs'][program]['status']}"
+        elif any(other["status"] == "queued" and other["earned_at"] <= when and
+                 data["programs"][other["program"]]["pool"] == data["programs"][program]["pool"]
+                 for other in data["entries"].values()):
+            reason = "an older reward of the same pool is still queued"
+        if reason:
+            entry["status"], entry["budget_period"] = "queued", None
+            if notes is not None:
+                notes.append(f"{source}: queued for review, {reason}")
         data["entries"][key] = entry
         try:
             validate_data(data, config)
@@ -197,14 +246,20 @@ def propose_item(api, repo, issue, comments, events, data, config):
             validate_data(data, config)
 
 
-def collect_links(comments, data):
+def collect_links(comments, data, notes=None):
     for comment in comments:
-        payload = command(comment, "/bounty link")
-        if payload is None:
+        try:
+            payload = command(comment, "/bounty link")
+            if payload is None:
+                continue
+            require(set(payload) == {"testnet_address", "signed_at", "message", "public_key", "signature"}, "unknown or missing link fields")
+            require(comment["created_at"] == comment["updated_at"], "edited link post requires a new post")
+        except Invalid as error:
+            # One participant's malformed or edited link post must not stop everyone else's claim.
+            if notes is not None:
+                notes.append(f"comment {comment['id']}: {error}")
             continue
-        require(set(payload) == {"testnet_address", "signed_at", "message", "public_key", "signature"}, "unknown or missing link fields")
         uid = comment["user"]["id"]
-        require(comment["created_at"] == comment["updated_at"], "edited link post requires a new post")
         if any(b["post_url"] == comment["html_url"] for b in data["bindings"].values()):
             continue
         previous = sorted([b for b in data["bindings"].values() if b["github_user_id"] == uid], key=lambda b: b["posted_at"])
@@ -239,16 +294,19 @@ def scan(api, data, config, schemas, notifications=None):
             comments = list(api.pages(f"/repos/{repo}/issues/{issue['number']}/comments"))
             events = list(api.pages(f"/repos/{repo}/issues/{issue['number']}/events"))
             candidate = copy.deepcopy(data)
+            found = []
             try:
-                collect_links(comments, candidate)
-                propose_item(api, repo, issue, comments, events, candidate, config)
+                collect_links(comments, candidate, found)
+                propose_item(api, repo, issue, comments, events, candidate, config, found)
                 for folder in ("entries", "bounties", "bindings"):
                     for value in candidate[folder].values():
                         check(value, schemas[folder])
                 validate_data(candidate, config)
             except (Invalid, KeyError, TypeError, ValueError) as error:
+                notes.extend(f"{issue['html_url']}: {x}" for x in found)
                 notes.append(f"{issue['html_url']}: {error}")
                 continue
+            notes.extend(f"{issue['html_url']}: {x}" for x in found)
             data.clear()
             data.update(candidate)
     return notes
@@ -266,7 +324,9 @@ def record_notifications(data):
                 f"Record: https://github.com/iceroot-network/programs/blob/prod/bounties/{entry['id']}.json. "
                 f"Recorded status: {state}." + (" Bounty paid." if settled else " Payment requires the reviewed binding and payout process."))
         result.append({"source": bounty["source"], "marker": f"{entry['id']}-{state}", "body": body,
-                       "label": "bounty: paid" if settled else "bounty: awaiting binding" if entry["payment"] is None else None})
+                       "label": "bounty: paid" if settled else "bounty: awaiting binding" if entry["payment"] is None else None,
+                       # The older display label is retired once the reward has a binding or is settled.
+                       "retire_label": "bounty: awaiting binding" if entry["payment"] is not None else None})
         for binding in data["bindings"].values():
             if binding["github_user_id"] == entry["github_user_id"] and binding["status"] == "pending":
                 result.append({"source": bounty["source"], "marker": binding["id"], "label": None,
@@ -291,28 +351,33 @@ def notify_sources(api, notifications):
         if not any(marker in c.get("body", "") for c in comments):
             api.request(prefix + "/comments", "POST", {"body": marker + "\n" + notification["body"]})
             sent += 1
-        if notification["label"]:
-            issue = api.request(prefix)
-            if notification["label"] not in {label["name"] for label in issue["labels"]}:
+        if notification.get("label") or notification.get("retire_label"):
+            names = {label["name"] for label in api.request(prefix)["labels"]}
+            if notification.get("label") and notification["label"] not in names:
                 api.request(prefix + "/labels", "POST", {"labels": [notification["label"]]})
+            retire = notification.get("retire_label")
+            if retire and retire in names:
+                api.request(prefix + "/labels/" + quote(retire, safe=""), "DELETE")
     return sent
 
 
 def prepare_statement(data, config, month, prepared_at):
     require(re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", month), "invalid statement month")
-    cutoff = datetime.strptime(month, "%Y-%m").replace(tzinfo=timezone.utc)
-    cutoff = (cutoff.replace(day=28) + timedelta(days=4)).replace(day=1)
+    cutoff = month_end(month) + timedelta(seconds=1)
     require(instant(prepared_at) >= cutoff, "statement month has not ended")
     key = "MONTH-" + month
     if key in data["statements"]:
         return
     existing = {tx["entry"] for s in data["statements"].values() for tx in s["transactions"]}
     genesis = {c["entry"] for g in data["genesis"].values() for c in g["credits"]}
+    periods = statement_periods(config, {"month": month, "prepared_at": prepared_at}, prepared_at)
     transactions, earned = [], []
     for entry in sorted(data["entries"].values(), key=lambda e: (e["earned_at"], e["id"])):
         if not entry["approval"] or instant(entry["approval"]["at"]) >= cutoff:
             continue
-        if entry["earned_at"].startswith(month):
+        # Earnings are listed once, in the month of earning or, for a late approval, of approval.
+        # A cancelled reward is retained as a record but is no earning.
+        if entry["status"] != "cancelled" and recognition_month(entry) == month:
             earned.append(entry["id"])
         if (not config["mainnet_at"] or entry["status"] != "approved" or entry["id"] in existing | genesis):
             continue
@@ -321,7 +386,7 @@ def prepare_statement(data, config, month, prepared_at):
                 binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], prepared_at, data["bindings"], config)
             except Invalid:
                 continue
-        if entry["budget_period"] != budget_period(config, instant(prepared_at)):
+        if entry["budget_period"] not in periods:
             continue
         transactions.append({"entry": entry["id"], "pool": data["programs"][entry["program"]]["pool"],
                              **{k: entry[k] for k in ("payment", "fingerprint", "memo", "amount", "related_party")}})
@@ -363,6 +428,19 @@ def publish(api, config, updates):
     return True
 
 
+def clear_previous_output(output, updates):
+    """Remove record files an earlier run left in the output directory, so the folder matches this
+    run's review. Only the bot's own record folders are touched; the removed names are reported."""
+    removed = []
+    for folder in ("entries", "bounties", "bindings", "statements", "genesis", "programs"):
+        for path in sorted((output / folder).glob("*.json")) if (output / folder).is_dir() else []:
+            name = f"{folder}/{path.name}"
+            if name not in updates:
+                path.unlink()
+                removed.append(name)
+    return removed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
@@ -391,8 +469,10 @@ def main():
                 if before[folder].get(key) != value:
                     updates[f"{folder}/{key}.json"] = json.dumps(value, indent=2) + "\n"
         args.output.mkdir(parents=True, exist_ok=True)
+        removed = clear_previous_output(args.output, updates)
         (args.output / "review.json").write_text(json.dumps({"read_only": not api.writable, "notes": notes,
-                                                          "updates": sorted(updates), "notifications": notifications}, indent=2) + "\n")
+                                                          "updates": sorted(updates), "notifications": notifications,
+                                                          "removed_previous_run_files": removed}, indent=2) + "\n")
         for path, content in updates.items():
             dest = args.output / path
             dest.parent.mkdir(parents=True, exist_ok=True)
