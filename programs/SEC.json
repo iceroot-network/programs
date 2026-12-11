@@ -4,7 +4,7 @@
   "id": "SEC",
   "title": "Security bounties",
   "pool": "security",
-  "rules": "https://github.com/iceroot-network/programs/blob/prod/README.md#bounty-program",
+  "rules": "https://github.com/iceroot-network/programs/blob/prod/README.md#security--contribution-bounties",
   "budget": "30000000000000000000000000",
   "yearly_cap": "750000000000000000000000",
   "status": "open",
