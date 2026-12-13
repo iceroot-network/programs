@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_lifecycle import REPO, Source, item
-from bot import main, prepare_statement, scan
+from bot import main, notify_sources, prepare_statement, record_notifications, scan
 from schema import Invalid, load
 from validate import history, validate, validate_data
 
@@ -175,3 +175,39 @@ class CollectedClaims(unittest.TestCase):
         first = copy.deepcopy(self.data)
         self.assertEqual(scan(issues, self.data, self.config, self.schemas), [])
         self.assertEqual(self.data, first)
+
+    def test_cancellation_retires_only_the_waiting_label_once(self):
+        issues = Issues((1,))
+        self.assertEqual(scan(issues, self.data, self.config, self.schemas), [])
+        entry = self.data["entries"]["DEV-0001"]
+        entry.update(status="earned", approval={"pull_request": "https://example.com/approval",
+                                                "at": "2030-01-02T00:00:00Z"})
+        self.assertEqual(record_notifications(self.data)[0]["label"], "bounty: awaiting binding")
+        entry.update(status="cancelled", budget_period=None)
+        validate_data(self.data, self.config)
+        before = copy.deepcopy(self.data)
+
+        class Labels:
+            writable = True
+
+            def __init__(self):
+                self.labels = {"bounty: awaiting binding", "enhancement", "bounty: approved"}
+                self.writes = []
+
+            def request(self, path, method="GET", body=None):
+                if method == "GET":
+                    return {"private": False, "labels": [{"name": name} for name in self.labels]}
+                self.writes.append((path, method))
+                if method == "DELETE" and path.endswith("/labels/bounty%3A%20awaiting%20binding"):
+                    self.labels.remove("bounty: awaiting binding")
+
+        api = Labels()
+        for _ in range(2):
+            notices = record_notifications(self.data)
+            self.assertEqual(notices, [{"source": issues.items[1][0]["html_url"],
+                                        "retire_label": "bounty: awaiting binding"}])
+            self.assertEqual(notify_sources(api, notices), 0)
+            self.assertEqual(api.labels, {"enhancement", "bounty: approved"})
+            self.assertEqual(api.writes, [("/repos/iceroot-network/example/issues/1/labels/bounty%3A%20awaiting%20binding",
+                                           "DELETE")])
+            self.assertEqual(self.data, before)
