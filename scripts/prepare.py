@@ -9,17 +9,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from schema import Invalid, instant, require
-from validate import binding_at, budget_period, manifest_hash, reserved_for_statement, validate, validate_data
+from validate import binding_at, binding_hold, budget_period, manifest_hash, reserved_for_statement, validate, validate_data
 
 
-def export_statement(data, config, key, now):
+def export_statement(data, config, key, now, held=None):
     """Unsigned instructions for the entries of an approved statement that are still unpaid.
-    Entries already settled are skipped, so a partly paid statement can be exported again."""
+    Report binding holds separately from the unsigned instructions and skip settled rows."""
     require(key in data["statements"], "unknown statement")
     statement = data["statements"][key]
     require(statement["status"] == "approved" and statement["approval"], "statement must be approved before export")
     require(instant(statement["approval"]["at"]) <= instant(now), "statement approval is in the future")
-    outstanding = []
+    outstanding, holds = [], []
     for tx in statement["transactions"]:
         entry = data["entries"][tx["entry"]]
         if entry["status"] == "paid":
@@ -29,9 +29,16 @@ def export_statement(data, config, key, now):
                 "statement payment uses the wrong yearly budget period")
         require(budget_period(config, instant(now)) == budget_period(config, instant(statement["approval"]["at"])),
                 "yearly budget period changed; review before export")
-        if entry["binding"]:
-            binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], now, data["bindings"], config)
-        outstanding.append(copy.deepcopy(tx))
+        reason = binding_hold(data, config, entry, now)
+        if reason:
+            holds.append({"entry": tx["entry"], "reason": reason})
+        else:
+            outstanding.append(copy.deepcopy(tx))
+    if held is not None:
+        held.extend(holds)
+    if not outstanding and holds:
+        raise Invalid("all outstanding transfers held: " + ", ".join(
+            f"{h['entry']} ({h['reason']})" for h in holds))
     require(outstanding, "every transfer of this statement is already settled")
     return {"format": "iceroot-unsigned-payments-v1", "statement": key, "transactions": outstanding}
 
@@ -72,7 +79,12 @@ def main():
     try:
         data, config = validate(args.root)
         if args.statement:
-            result = export_statement(data, config, args.statement, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            held = []
+            now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            result = export_statement(data, config, args.statement, now, held)
+            print("Ready: " + ", ".join(tx["entry"] for tx in result["transactions"]))
+            for row in held:
+                print(f"Held {row['entry']} in {args.statement}: {row['reason']}")
         else:
             require(args.cutoff is not None, "genesis preparation needs a cutoff")
             from schema import check, load
@@ -86,7 +98,7 @@ def main():
             json.dump(result, handle, indent=2)
             handle.write("\n")
         if args.statement:
-            skipped = len(data["statements"][args.statement]["transactions"]) - len(result["transactions"])
+            skipped = len(data["statements"][args.statement]["transactions"]) - len(result["transactions"]) - len(held)
             print(f"Skipped {skipped} transfer(s) already settled." if skipped else "No transfer was settled yet.")
         print("Prepared unsigned instructions for review.")
         return 0

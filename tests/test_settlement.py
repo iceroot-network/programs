@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from bot import prepare_statement
 from prepare import export_statement
 from schema import Invalid, check, instant, load
-from validate import budget_period, history, month_end, validate, validate_data
+from validate import budget_period, fingerprint, history, memo, month_end, validate, validate_data
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -118,3 +118,67 @@ class Settlement(unittest.TestCase):
         self.entry["budget_period"] = "pre-mainnet"
         with self.assertRaisesRegex(Invalid, "wrong yearly budget period"):
             validate_data(self.data, self.config, True)
+
+    def second_payee(self):
+        first = self.data["bindings"][self.entry["binding"]]
+        other = copy.deepcopy(first)
+        other.update(id="LINK-9999999997-0001", github_user_id=9999999997, post_author_id=9999999997,
+                     post_url="https://example.com/other", message=first["message"].replace("9999999999", "9999999997"))
+        other["mainnet"].update(address="example-other", memo="iceroot:bind:v1 example-other")
+        self.data["bindings"][other["id"]] = other
+        entry = copy.deepcopy(self.entry)
+        entry.update(id="DEV-0002", github_user_id=other["github_user_id"], binding=other["id"])
+        entry["payment"]["recipients"][0]["address"] = other["mainnet"]["address"]
+        entry.update(fingerprint=fingerprint(entry), memo=memo(entry))
+        self.data["entries"][entry["id"]] = entry
+        self.data["bounties"][entry["id"]] = dict(self.data["bounties"]["DEV-0001"], id=entry["id"],
+            entry=entry["id"], github_user_id=entry["github_user_id"], source="https://example.com/other")
+        return entry
+
+    def test_pending_change_isolated_until_reviewed_replacement(self):
+        self.config["binding_deadline"] = None
+        self.second_payee()
+        march = self.close("2030-03")
+        approve(march)
+        self.assertEqual(len(march["transactions"]), 2)
+        first = self.data["bindings"][self.entry["binding"]]
+        change = dict(first, id="LINK-9999999999-0002", previous=first["id"], status="pending",
+                      post_url="https://example.com/change", posted_at="2030-04-02T00:00:00Z",
+                      effective_at="2030-04-09T00:00:00Z", verification=None, mainnet=None)
+        self.data["bindings"][change["id"]] = change
+        validate_data(self.data, self.config, True)
+        held = []
+        now = "2030-04-03T00:00:00Z"
+        ready = export_statement(self.data, self.config, march["id"], now, held)
+        self.assertEqual([row["entry"] for row in ready["transactions"]], ["DEV-0002"])
+        self.assertEqual([row["entry"] for row in held], ["DEV-0001"])
+        self.assertIn("newer account link", held[0]["reason"])
+        self.assertNotIn("held", ready)
+        settle(self.data, "DEV-0002", now)
+        with self.assertRaisesRegex(Invalid, "held.*DEV-0001.*newer account link"):
+            export_statement(self.data, self.config, march["id"], now)
+        for month in ("2030-03", "2030-04", "2030-04"):
+            notes = []
+            prepare_statement(self.data, self.config, month, "2030-05-01T00:37:00Z", notes)
+            self.assertTrue(any("DEV-0001 reserved in MONTH-2030-03, held" in n for n in notes))
+            self.assertFalse(any("DEV-0002" in n for n in notes))
+        self.assertEqual(self.data["statements"]["MONTH-2030-04"]["transactions"], [])
+        validate_data(self.data, self.config, True)
+
+        # After review, release just the unpaid row. Keep the independent receipt and both earnings.
+        march["transactions"] = [row for row in march["transactions"] if row["entry"] == "DEV-0002"]
+        march["status"] = "paid"
+        change.update(status="verified", verification=dict(first["verification"], at="2030-05-02T00:00:00Z"),
+                      mainnet=dict(first["mainnet"], at="2030-05-03T00:00:00Z", address="example-replacement",
+                                   memo="iceroot:bind:v1 example-replacement"))
+        self.entry["binding"] = change["id"]
+        self.entry["payment"]["recipients"][0]["address"] = "example-replacement"
+        self.entry.update(fingerprint=fingerprint(self.entry), memo=memo(self.entry))
+        may = self.close("2030-05")
+        approve(may)
+        ready = export_statement(self.data, self.config, may["id"], may["prepared_at"])
+        self.assertEqual([row["entry"] for row in ready["transactions"]], ["DEV-0001"])
+        self.assertEqual(ready["transactions"][0]["payment"]["recipients"][0]["address"], "example-replacement")
+        settle(self.data, "DEV-0001", may["prepared_at"])
+        self.assertEqual(self.close("2030-06")["transactions"], [])
+        self.assertEqual(march["earned_entries"], ["DEV-0001", "DEV-0002"])
