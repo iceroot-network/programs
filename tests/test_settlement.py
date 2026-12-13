@@ -182,3 +182,74 @@ class Settlement(unittest.TestCase):
         settle(self.data, "DEV-0001", may["prepared_at"])
         self.assertEqual(self.close("2030-06")["transactions"], [])
         self.assertEqual(march["earned_entries"], ["DEV-0001", "DEV-0002"])
+
+    def test_late_evidence_and_credit_use_next_close_without_mutating_history(self):
+        other = self.second_payee()
+        approval = other.pop("approval")
+        other.update(status="proposed", approval=None)
+        march = self.close("2030-03")
+        approve(march)
+        settle(self.data, "DEV-0001", march["prepared_at"])
+        march["status"] = "paid"
+        original = copy.deepcopy(march)
+        other.update(status="approved", approval=approval)
+        self.data["bounties"]["DEV-0003"] = dict(self.data["bounties"]["DEV-0001"], id="DEV-0003",
+            source="https://example.com/credit", amount="0", rating="credit", status="accepted", entry=None)
+        for _ in range(2):
+            notes = []
+            prepare_statement(self.data, self.config, "2030-03", "2030-04-03T00:37:00Z", notes)
+            self.assertEqual(len(notes), 2)
+            for key in ("DEV-0002", "DEV-0003"):
+                self.assertTrue(any(f"{key} unlisted" in n for n in notes))
+            self.assertEqual(march, original)
+        april = self.close("2030-04")
+        approve(april)
+        self.assertEqual(april["earned_entries"], ["DEV-0002"])
+        self.assertEqual(april["credit_only"], ["DEV-0003"])
+        exported = export_statement(self.data, self.config, april["id"], april["prepared_at"])
+        self.assertEqual([tx["entry"] for tx in exported["transactions"]], ["DEV-0002"])
+        settle(self.data, "DEV-0002", april["prepared_at"])
+        for month in ("2030-03", "2030-04", "2030-05", "2030-05"):
+            notes = []
+            prepare_statement(self.data, self.config, month, "2030-06-01T00:37:00Z", notes)
+            self.assertFalse(notes)
+            validate_data(self.data, self.config, True)
+        self.assertEqual(march, original)
+        may = self.data["statements"]["MONTH-2030-05"]
+        for field in ("earned_entries", "credit_only", "transactions"):
+            self.assertEqual(may[field], [])
+        may["credit_only"] = ["DEV-0003"]
+        with self.assertRaisesRegex(Invalid, "credit listed in more than one"):
+            validate_data(self.data, self.config, True)
+
+    def test_already_paid_omission_gets_recognition_only(self):
+        march = self.close("2030-03")
+        march["earned_entries"].clear()
+        approve(march)
+        settle(self.data, "DEV-0001", march["prepared_at"])
+        march["status"] = "paid"
+        original = copy.deepcopy(march)
+        april = self.close("2030-04")
+        self.assertEqual(april["earned_entries"], ["DEV-0001"])
+        self.assertFalse(april["transactions"])
+        self.assertEqual(self.close("2030-05")["earned_entries"], [])
+        self.assertEqual(march, original)
+
+    def test_no_early_credit_or_earning_and_no_rewrite_of_approved_lists(self):
+        march = self.close("2030-03")
+        approve(march)
+        old = json.dumps(march)
+        march["earned_entries"].clear()
+        with patch("validate.subprocess.check_output", side_effect=["statements/MONTH-2030-03.json\n", old]):
+            with self.assertRaisesRegex(Invalid, "approved recognition changed"):
+                history(REPO, "a" * 40, self.data)
+        february = self.close("2030-02")
+        february["earned_entries"] = ["DEV-0001"]
+        with self.assertRaisesRegex(Invalid, "later statement month"):
+            validate_data(self.data, self.config, True)
+        february["earned_entries"].clear()
+        self.data["bounties"]["DEV-0003"] = dict(self.data["bounties"]["DEV-0001"], id="DEV-0003",
+            source="https://example.com/credit", amount="0", rating="credit", entry=None)
+        february["credit_only"] = ["DEV-0003"]
+        with self.assertRaisesRegex(Invalid, "before recording"):
+            validate_data(self.data, self.config, True)
