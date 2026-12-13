@@ -226,10 +226,9 @@ def validate_data(data, config, examples=False):
         if program["bounty"]:
             require(entry["github_user_id"] is not None, f"{key}: bounty needs numeric GitHub account")
             # Eligibility is checked when a claim is proposed and again at approval. Joining the team
-            # afterwards must not invalidate an approved or settled reward, so only entries that
-            # nobody has approved yet are held to the current roster.
-            require(entry["approval"] is not None or entry["github_user_id"] not in config["team_ids"],
-                    f"{key}: team members cannot earn bounties")
+            # afterwards preserves reviewed rewards and retained cancellations.
+            if entry["status"] != "cancelled" and entry["approval"] is None:
+                require(entry["github_user_id"] not in config["team_ids"], f"{key}: team members cannot earn bounties")
             require(key in bounties and bounties[key]["entry"] == key, f"{key}: bounty record missing")
         amount = int(entry["amount"])
         if entry["status"] != "cancelled":
@@ -433,6 +432,8 @@ def history(root, base, data):
             require(old["source"] == current["source"] and old["github_user_id"] == current["github_user_id"],
                     "bounty id reused for different work or recipient")
         if parts[0] == "entries":
+            if old["status"] == "cancelled":
+                require(current == old, "cancelled entry changed")
             if old["approval"] and old["budget_period"] and current["status"] != "cancelled":
                 require(old["budget_period"] == current["budget_period"], "approved budget reservation changed")
             for key in ("program", "github_user_id", "earned_at"):

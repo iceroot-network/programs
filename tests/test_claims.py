@@ -1,13 +1,19 @@
 """Run the collector against local public-issue fixtures only."""
 
 import copy
+import io
 import json
+import shutil
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 from test_lifecycle import REPO, Source, item
-from bot import scan
-from schema import load
-from validate import validate, validate_data
+from bot import main, prepare_statement, scan
+from schema import Invalid, load
+from validate import history, validate, validate_data
 
 LINK = load(REPO / "bindings/examples/LINK-9999999998-0001.json")
 USER = LINK["github_user_id"]
@@ -89,3 +95,42 @@ class CollectedClaims(unittest.TestCase):
         notes = scan(issues, self.data, self.config, self.schemas)
         self.assertTrue(any("claim comment already recorded" in note for note in notes))
         self.assertEqual(len(self.data["entries"]), 1)
+
+    def test_cancelled_proposal_survives_team_join_and_offline_close(self):
+        issues = Issues((1,))
+        self.assertEqual(scan(issues, self.data, self.config, self.schemas), [])
+        entry = self.data["entries"]["DEV-0001"]
+        self.assertIsNone(entry["approval"])
+        self.config["team_ids"] = [USER]
+        for state in ("proposed", "queued"):
+            entry["status"] = state
+            with self.assertRaisesRegex(Invalid, "team members cannot earn"):
+                validate_data(self.data, self.config)
+        entry.update(status="cancelled", budget_period=None)
+        self.data["programs"]["DEV"].update(budget="0", yearly_cap="0")
+        validate_data(self.data, self.config)
+        notes = scan(Issues((1, 2)), self.data, self.config, self.schemas)
+        self.assertTrue(any("team members cannot earn" in n for n in notes))
+        self.assertEqual(list(self.data["entries"]), ["DEV-0001"])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shutil.copytree(REPO / "schemas", root / "schemas")
+            (root / "config.json").write_text(json.dumps(self.config))
+            for kind, records in self.data.items():
+                (root / kind).mkdir()
+                for key, record in records.items():
+                    (root / kind / f"{key}.json").write_text(json.dumps(record))
+            with patch("sys.argv", ["bot.py", "--offline", "--root", folder, "--output", str(root / "out")]), \
+                    patch("bot.urlopen", side_effect=AssertionError), redirect_stdout(io.StringIO()):
+                self.assertEqual(main(), 0)
+            self.assertFalse(load(root / "out/review.json")["updates"])
+        prepare_statement(self.data, self.config, "2030-01", "2030-02-01T00:37:00Z")
+        statement = self.data["statements"]["MONTH-2030-01"]
+        self.assertEqual((statement["earned_entries"], statement["transactions"]), ([], []))
+        entry = self.data["entries"]["DEV-0001"]
+        before = json.dumps(entry)
+        with patch("validate.subprocess.check_output", side_effect=["entries/DEV-0001.json\n", before] * 2):
+            history(REPO, "a" * 40, self.data)
+            entry["status"] = "proposed"
+            with self.assertRaisesRegex(Invalid, "cancelled entry changed"):
+                history(REPO, "a" * 40, self.data)
