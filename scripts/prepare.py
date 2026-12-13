@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from schema import Invalid, instant, require
-from validate import binding_at, binding_hold, budget_period, manifest_hash, reserved_for_statement, validate, validate_data
+from validate import binding_hold, budget_period, manifest_hash, reserved_for_statement, validate, validate_data
 
 
 def export_statement(data, config, key, now, held=None):
@@ -43,9 +43,8 @@ def export_statement(data, config, key, now, held=None):
     return {"format": "iceroot-unsigned-payments-v1", "statement": key, "transactions": outstanding}
 
 
-def genesis_manifest(data, config, key, cutoff, deferred=None, examples=False):
-    """A draft manifest of the bound entries approved by `cutoff`. Entries approved later are
-    left out and appended to `deferred`, so the earlier credits can still be prepared."""
+def genesis_manifest(data, config, key, cutoff, deferred=None, examples=False, excluded=None):
+    """Preview timely credits, separating late approvals and binding exclusions for review."""
     require(not data["genesis"], "a genesis manifest already exists; review it instead of replacing it")
     result = {"schema_version": 1, "example": False, "id": key, "status": "draft", "cutoff": cutoff,
               "credits": [], "sha256": ""}
@@ -56,7 +55,11 @@ def genesis_manifest(data, config, key, cutoff, deferred=None, examples=False):
             if deferred is not None:
                 deferred.append(entry["id"])
             continue
-        binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], cutoff, data["bindings"], config)
+        reason = binding_hold(data, config, entry, cutoff) if entry["binding"] else "binding missing"
+        if reason:
+            if excluded is not None:
+                excluded.append({"entry": entry["id"], "reason": reason})
+            continue
         result["credits"].append({"entry": entry["id"], "pool": data["programs"][entry["program"]]["pool"],
                                   "recipients": entry["payment"]["recipients"], "amount": entry["amount"],
                                   "fingerprint": entry["fingerprint"]})
@@ -88,11 +91,13 @@ def main():
         else:
             require(args.cutoff is not None, "genesis preparation needs a cutoff")
             from schema import check, load
-            deferred = []
-            result = genesis_manifest(data, config, args.genesis, args.cutoff, deferred)
+            deferred, excluded = [], []
+            result = genesis_manifest(data, config, args.genesis, args.cutoff, deferred, excluded=excluded)
             check(result, load(args.root / "schemas/genesis.schema.json"))
             print("Retained: " + (", ".join(c["entry"] for c in result["credits"]) or "none"))
             print("Deferred (approved after the cutoff): " + (", ".join(deferred) or "none"))
+            for row in excluded:
+                print(f"Excluded {row['entry']} at {args.cutoff}: {row['reason']}")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("x", encoding="utf-8") as handle:
             json.dump(result, handle, indent=2)
