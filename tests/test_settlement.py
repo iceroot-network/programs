@@ -303,3 +303,33 @@ class Settlement(unittest.TestCase):
         both["sha256"] = manifest_hash(both)
         with self.assertRaisesRegex(Invalid, "before verification"):
             validate_data(dict(self.data, genesis={key: both}), self.config, True)
+
+    def test_partial_rollover_keeps_paid_row_and_approval_in_original_statement(self):
+        self.second_payee()
+        january = self.close("2031-01")
+        approve(january)
+        settle(self.data, "DEV-0001", "2031-02-02T00:00:00Z")
+        original = copy.deepcopy(january)
+        validate_data(self.data, self.config, True)
+        at = "2031-03-01T00:37:00Z"
+        with self.assertRaisesRegex(Invalid, "budget period changed"):
+            export_statement(self.data, self.config, january["id"], at)
+        january["approval"]["at"] = at
+        with self.assertRaisesRegex(Invalid, "receipt predates statement approval"):
+            validate_data(self.data, self.config, True)
+        january["approval"] = original["approval"]
+        # Review confirmed that the second instruction was never executed.
+        january["transactions"] = [original["transactions"][0]]
+        january["status"] = "paid"
+        february = self.close("2031-02", at)
+        self.assertEqual(february["earned_entries"], [])
+        approve(february)
+        rows = export_statement(self.data, self.config, february["id"], at)["transactions"]
+        self.assertEqual(rows, [original["transactions"][1]])
+        settle(self.data, "DEV-0002", at)
+        self.assertEqual(self.close("2031-03")["transactions"], [])
+        self.assertEqual(january["earned_entries"], ["DEV-0001", "DEV-0002"])
+        self.assertTrue(all(e["budget_period"] == "year-1" for e in self.data["entries"].values()))
+        with patch("validate.subprocess.check_output", side_effect=[
+                "statements/MONTH-2031-01.json\n", json.dumps(original)]):
+            history(REPO, "a" * 40, self.data)
