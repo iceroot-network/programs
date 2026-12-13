@@ -9,34 +9,42 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from schema import Invalid, instant, require
-from validate import binding_at, manifest_hash, statement_periods, validate, validate_data
+from validate import binding_hold, budget_period, manifest_hash, reserved_for_statement, validate, validate_data
 
 
-def export_statement(data, config, key, now):
+def export_statement(data, config, key, now, held=None):
     """Unsigned instructions for the entries of an approved statement that are still unpaid.
-    Entries already settled are skipped, so a partly paid statement can be exported again."""
+    Report binding holds separately from the unsigned instructions and skip settled rows."""
     require(key in data["statements"], "unknown statement")
     statement = data["statements"][key]
     require(statement["status"] == "approved" and statement["approval"], "statement must be approved before export")
     require(instant(statement["approval"]["at"]) <= instant(now), "statement approval is in the future")
-    outstanding = []
+    outstanding, holds = [], []
     for tx in statement["transactions"]:
         entry = data["entries"][tx["entry"]]
         if entry["status"] == "paid":
             continue
         require(entry["status"] == "approved", "entry has already settled or lost approval")
-        require(entry["budget_period"] in statement_periods(config, statement, now),
+        require(reserved_for_statement(config, entry, statement["prepared_at"]),
+                "statement payment uses the wrong yearly budget period")
+        require(budget_period(config, instant(now)) == budget_period(config, instant(statement["approval"]["at"])),
                 "yearly budget period changed; review before export")
-        if entry["binding"]:
-            binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], now, data["bindings"], config)
-        outstanding.append(copy.deepcopy(tx))
+        reason = binding_hold(data, config, entry, now)
+        if reason:
+            holds.append({"entry": tx["entry"], "reason": reason})
+        else:
+            outstanding.append(copy.deepcopy(tx))
+    if held is not None:
+        held.extend(holds)
+    if not outstanding and holds:
+        raise Invalid("all outstanding transfers held: " + ", ".join(
+            f"{h['entry']} ({h['reason']})" for h in holds))
     require(outstanding, "every transfer of this statement is already settled")
     return {"format": "iceroot-unsigned-payments-v1", "statement": key, "transactions": outstanding}
 
 
-def genesis_manifest(data, config, key, cutoff, deferred=None, examples=False):
-    """A draft manifest of the bound entries approved by `cutoff`. Entries approved later are
-    left out and appended to `deferred`, so the earlier credits can still be prepared."""
+def genesis_manifest(data, config, key, cutoff, deferred=None, examples=False, excluded=None):
+    """Preview timely credits, separating late approvals and binding exclusions for review."""
     require(not data["genesis"], "a genesis manifest already exists; review it instead of replacing it")
     result = {"schema_version": 1, "example": False, "id": key, "status": "draft", "cutoff": cutoff,
               "credits": [], "sha256": ""}
@@ -47,7 +55,11 @@ def genesis_manifest(data, config, key, cutoff, deferred=None, examples=False):
             if deferred is not None:
                 deferred.append(entry["id"])
             continue
-        binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], cutoff, data["bindings"], config)
+        reason = binding_hold(data, config, entry, cutoff) if entry["binding"] else "binding missing"
+        if reason:
+            if excluded is not None:
+                excluded.append({"entry": entry["id"], "reason": reason})
+            continue
         result["credits"].append({"entry": entry["id"], "pool": data["programs"][entry["program"]]["pool"],
                                   "recipients": entry["payment"]["recipients"], "amount": entry["amount"],
                                   "fingerprint": entry["fingerprint"]})
@@ -70,21 +82,28 @@ def main():
     try:
         data, config = validate(args.root)
         if args.statement:
-            result = export_statement(data, config, args.statement, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            held = []
+            now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            result = export_statement(data, config, args.statement, now, held)
+            print("Ready: " + ", ".join(tx["entry"] for tx in result["transactions"]))
+            for row in held:
+                print(f"Held {row['entry']} in {args.statement}: {row['reason']}")
         else:
             require(args.cutoff is not None, "genesis preparation needs a cutoff")
             from schema import check, load
-            deferred = []
-            result = genesis_manifest(data, config, args.genesis, args.cutoff, deferred)
+            deferred, excluded = [], []
+            result = genesis_manifest(data, config, args.genesis, args.cutoff, deferred, excluded=excluded)
             check(result, load(args.root / "schemas/genesis.schema.json"))
             print("Retained: " + (", ".join(c["entry"] for c in result["credits"]) or "none"))
             print("Deferred (approved after the cutoff): " + (", ".join(deferred) or "none"))
+            for row in excluded:
+                print(f"Excluded {row['entry']} at {args.cutoff}: {row['reason']}")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("x", encoding="utf-8") as handle:
             json.dump(result, handle, indent=2)
             handle.write("\n")
         if args.statement:
-            skipped = len(data["statements"][args.statement]["transactions"]) - len(result["transactions"])
+            skipped = len(data["statements"][args.statement]["transactions"]) - len(result["transactions"]) - len(held)
             print(f"Skipped {skipped} transfer(s) already settled." if skipped else "No transfer was settled yet.")
         print("Prepared unsigned instructions for review.")
         return 0

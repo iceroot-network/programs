@@ -52,8 +52,12 @@ def manifest_hash(manifest):
                                     separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def mainnet_live(config, now):
+    return config["mainnet_at"] is not None and now >= instant(config["mainnet_at"])
+
+
 def budget_period(config, now):
-    if not config["mainnet_at"] or now < instant(config["mainnet_at"]):
+    if not mainnet_live(config, now):
         return "pre-mainnet"
     launch = instant(config["mainnet_at"])
     years = now.year - launch.year
@@ -71,21 +75,18 @@ def month_end(month):
 
 
 def recognition_month(entry):
-    """The one monthly statement that lists an approved entry among its earnings: the month of
-    earning, or the month of approval when approval came after that month closed."""
+    """Earliest close eligible to recognize this earning, including a delayed approval."""
     return max(entry["earned_at"][:7], entry["approval"]["at"][:7])
 
 
-def statement_periods(config, statement, at):
-    """Budget periods an approved entry may carry when its statement is paid at `at`: the period
-    at that time and, when the statement's month closed in the previous budget year, that
-    earlier period too. Its reservation then stays in the year it was earned."""
-    periods = {budget_period(config, instant(at))}
-    ended = budget_period(config, month_end(statement["month"]))
-    if ended != budget_period(config, instant(statement["prepared_at"])) and \
-            budget_period(config, instant(statement["prepared_at"])) in periods:
-        periods.add(ended)
-    return periods
+def reserved_for_statement(config, entry, prepared_at):
+    """A reservation can start at earning or later after queue review, never in a future year."""
+    def number(period):
+        return 0 if period == "pre-mainnet" else int(period.removeprefix("year-"))
+
+    return (entry["budget_period"] is not None and
+            number(budget_period(config, instant(entry["earned_at"]))) <= number(entry["budget_period"])
+            <= number(budget_period(config, instant(prepared_at))))
 
 
 def address(value, prefix, example=False):
@@ -147,6 +148,16 @@ def binding_at(binding, user, at, bindings, config):
     if config["binding_deadline"]:
         require(instant(binding["mainnet"]["at"]) <= instant(config["binding_deadline"]),
                 "binding transaction is after the recorded deadline")
+
+
+def binding_hold(data, config, entry, at):
+    """Explain a time-dependent payment hold without relaxing record or receipt checks."""
+    if entry["binding"]:
+        try:
+            binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], at, data["bindings"], config)
+        except Invalid as error:
+            return str(error)
+    return None
 
 
 def validate_data(data, config, examples=False):
@@ -215,10 +226,9 @@ def validate_data(data, config, examples=False):
         if program["bounty"]:
             require(entry["github_user_id"] is not None, f"{key}: bounty needs numeric GitHub account")
             # Eligibility is checked when a claim is proposed and again at approval. Joining the team
-            # afterwards must not invalidate an approved or settled reward, so only entries that
-            # nobody has approved yet are held to the current roster.
-            require(entry["approval"] is not None or entry["github_user_id"] not in config["team_ids"],
-                    f"{key}: team members cannot earn bounties")
+            # afterwards preserves reviewed rewards and retained cancellations.
+            if entry["status"] != "cancelled" and entry["approval"] is None:
+                require(entry["github_user_id"] not in config["team_ids"], f"{key}: team members cannot earn bounties")
             require(key in bounties and bounties[key]["entry"] == key, f"{key}: bounty record missing")
         amount = int(entry["amount"])
         if entry["status"] != "cancelled":
@@ -307,7 +317,7 @@ def validate_data(data, config, examples=False):
 
     assigned = {}
     receipts = set()
-    listed = {}
+    listed, credits = set(), set()
     for statement in statements.values():
         require(statement["id"] == "MONTH-" + statement["month"], "statement id disagrees with month")
         require(statement["prepared_at"][:7] > statement["month"], "statement month has not ended")
@@ -316,10 +326,6 @@ def validate_data(data, config, examples=False):
         if statement["approval"]:
             require(instant(statement["approval"]["at"]) >= instant(statement["prepared_at"]),
                     "statement approval predates preparation")
-        for key in statement["earned_entries"]:
-            require(key in entries, "unknown earned entry in statement")
-        for key in statement["credit_only"]:
-            require(key in bounties and int(bounties[key]["amount"]) == 0, "invalid credit-only item")
         for tx in statement["transactions"]:
             key = tx["entry"]
             require(config["mainnet_at"] is not None, "cannot prepare transfers before mainnet")
@@ -331,10 +337,10 @@ def validate_data(data, config, examples=False):
             for field in ("payment", "fingerprint", "memo", "amount", "related_party"):
                 require(tx[field] == entry[field], f"statement payment mismatch: {field}")
             require(instant(entry["approval"]["at"]) <= instant(statement["prepared_at"]), "statement predates listing approval")
-            require(instant(statement["prepared_at"]) >= instant(config["mainnet_at"]), "statement predates mainnet")
+            require(mainnet_live(config, instant(statement["prepared_at"])), "statement predates mainnet")
             if entry["binding"]:
                 binding_at(bindings[entry["binding"]], entry["github_user_id"], statement["prepared_at"], bindings, config)
-            require(entry["budget_period"] in statement_periods(config, statement, statement["prepared_at"]),
+            require(reserved_for_statement(config, entry, statement["prepared_at"]),
                     "statement payment uses the wrong yearly budget period")
             if statement["status"] == "paid":
                 require(entry["status"] == "paid", "paid statement contains unpaid entry")
@@ -345,12 +351,18 @@ def validate_data(data, config, examples=False):
                         "receipt predates statement approval")
                 require(entry["receipt"]["transaction_id"] not in receipts, "transaction receipt reused for multiple entries")
                 receipts.add(entry["receipt"]["transaction_id"])
-    for statement in statements.values():
         for key in statement["earned_entries"]:
+            require(key in entries, "unknown earned entry in statement")
             require(key not in listed, "earning listed in more than one statement")
-            listed[key] = statement["id"]
-            require(entries[key]["approval"] is not None and recognition_month(entries[key]) == statement["month"],
-                    "earned entry belongs to another statement month")
+            listed.add(key)
+            require(entries[key]["approval"] is not None and recognition_month(entries[key]) <= statement["month"],
+                    "earned entry belongs to a later statement month")
+        for key in statement["credit_only"]:
+            require(key in bounties and bounties[key]["status"] == "accepted" and int(bounties[key]["amount"]) == 0,
+                    "invalid credit-only item")
+            require(bounties[key]["recorded_at"][:7] <= statement["month"], "credit listed before recording")
+            require(key not in credits, "credit listed in more than one statement")
+            credits.add(key)
     credited = set()
     frozen_credits = set()
     for manifest in manifests.values():
@@ -379,12 +391,10 @@ def validate_data(data, config, examples=False):
             require(entry["id"] in frozen_credits, "credited entry missing from frozen genesis manifest")
         if entry["status"] == "paid":
             require(entry["id"] in assigned, "paid entry missing from monthly statement")
-            require(config["mainnet_at"] and instant(entry["receipt"]["confirmed_at"]) >= instant(config["mainnet_at"]),
+            require(mainnet_live(config, instant(entry["receipt"]["confirmed_at"])),
                     "payment confirmed before mainnet")
             if entry["binding"]:
                 binding_at(bindings[entry["binding"]], entry["github_user_id"], entry["receipt"]["confirmed_at"], bindings, config)
-            require(entry["budget_period"] in statement_periods(config, assigned[entry["id"]], entry["receipt"]["confirmed_at"]),
-                    "receipt falls outside the reserved yearly budget period")
 
 
 def validate(root, examples=False):
@@ -408,6 +418,9 @@ def history(root, base, data):
         old = json.loads(subprocess.check_output(["git", "show", f"{base}:{path}"], cwd=root, text=True))
         current = data[parts[0]].get(old["id"])
         require(current is not None, f"historical id removed: {old['id']}; retain cancelled records")
+        if parts[0] == "statements" and old["status"] == "approved":
+            for key in ("earned_entries", "credit_only"):
+                require(old[key] == current[key], "approved recognition changed, use a later statement")
         if parts[0] == "bindings":
             for key in old.keys() - {"status", "verification", "mainnet", "revoked_at"}:
                 require(old[key] == current[key], "changed link requires a new record and seven-day wait")
@@ -419,6 +432,10 @@ def history(root, base, data):
             require(old["source"] == current["source"] and old["github_user_id"] == current["github_user_id"],
                     "bounty id reused for different work or recipient")
         if parts[0] == "entries":
+            if old["status"] == "cancelled":
+                require(current == old, "cancelled entry changed")
+            if old["approval"] and old["budget_period"] and current["status"] != "cancelled":
+                require(old["budget_period"] == current["budget_period"], "approved budget reservation changed")
             for key in ("program", "github_user_id", "earned_at"):
                 require(old[key] == current[key], "entry id reused")
 

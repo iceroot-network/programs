@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
@@ -14,7 +15,8 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from schema import Invalid, check, instant, load, require
-from validate import ROOT, binding_at, budget_period, month_end, rates_at, recognition_month, statement_periods, validate, validate_data
+from validate import (ROOT, binding_hold, budget_period, mainnet_live, month_end, rates_at, recognition_month,
+                      reserved_for_statement, validate, validate_data)
 
 LABELS = {"bounty: critical": "critical", "bounty: high": "high", "bounty: medium": "medium", "bounty: low": "low",
           "bounty: confirmed bug": "bug", "bounty: tier 1": "tier-1", "bounty: tier 2": "tier-2",
@@ -166,6 +168,8 @@ def propose_item(api, repo, issue, comments, events, data, config, notes=None):
     duplicate = trusted_label(issue, events, "bounty: duplicate", maintainers)
     claim, payload = approved_claim(comments, maintainers, issue["user"]["id"], security, notes)
     uid = claim["user"]["id"]
+    require(all(b["claim_url"] != claim["html_url"] for b in data["bounties"].values()),
+            "claim comment already recorded for another source")
     require(uid not in config["team_ids"], "team members cannot earn")
     require(trusted_label(issue, events, "bounty: approved", maintainers) or duplicate,
             "maintainer acceptance label missing")
@@ -246,34 +250,57 @@ def propose_item(api, repo, issue, comments, events, data, config, notes=None):
             validate_data(data, config)
 
 
-def collect_links(comments, data, notes=None):
+def collect_links(comments, data, notes=None, *, config=None, schema=None):
+    """Append account history in public post order, independently of claim traversal."""
+    staged = defaultdict(list)
+    seen = {b["post_url"] for b in data["bindings"].values()}
     for comment in comments:
         try:
             payload = command(comment, "/bounty link")
-            if payload is None:
+            if payload is None or comment["html_url"] in seen:
                 continue
-            require(set(payload) == {"testnet_address", "signed_at", "message", "public_key", "signature"}, "unknown or missing link fields")
+            require(set(payload) == {"testnet_address", "signed_at", "message", "public_key", "signature"},
+                    "unknown or missing link fields")
             require(comment["created_at"] == comment["updated_at"], "edited link post requires a new post")
-        except Invalid as error:
-            # One participant's malformed or edited link post must not stop everyone else's claim.
+            uid, posted = comment["user"]["id"], comment["created_at"]
+            require(type(uid) is int and uid > 0, "missing numeric link author")
+            require(instant(payload["signed_at"]) <= instant(posted), "signed time is after publication")
+            staged[uid, posted].append((comment, payload))
+            seen.add(comment["html_url"])
+        except (Invalid, KeyError, TypeError) as error:
             if notes is not None:
                 notes.append(f"comment {comment['id']}: {error}")
+
+    bindings = data["bindings"]
+    for (uid, posted), posts in sorted(staged.items()):
+        previous = [b for b in bindings.values() if b["github_user_id"] == uid]
+        last = max(previous, key=lambda b: b["posted_at"], default=None)
+        if len(posts) > 1 or (last and posted <= last["posted_at"]):
+            if notes is not None:
+                for comment, _ in posts:
+                    notes.append(f"{comment['html_url']}: conflicting link time, review account history")
             continue
-        uid = comment["user"]["id"]
-        if any(b["post_url"] == comment["html_url"] for b in data["bindings"].values()):
-            continue
-        previous = sorted([b for b in data["bindings"].values() if b["github_user_id"] == uid], key=lambda b: b["posted_at"])
+        comment, payload = posts[0]
         number = max((int(b["id"].split("-")[-1]) for b in previous), default=0) + 1
         key = f"LINK-{uid}-{number:04d}"
-        data["bindings"][key] = {"schema_version": 1, "example": False, "id": key, "github_user_id": uid,
-            "previous": previous[-1]["id"] if previous else None, "posted_at": comment["created_at"],
-            "effective_at": (instant(comment["created_at"]) + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "post_url": comment["html_url"], "post_author_id": uid, **payload, "status": "pending",
-            "verification": None, "mainnet": None, "revoked_at": None}
+        try:
+            binding = {"schema_version": 1, "example": False, "id": key, "github_user_id": uid,
+                "previous": last["id"] if last else None, "posted_at": posted,
+                "effective_at": (instant(posted) + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "post_url": comment["html_url"], "post_author_id": uid, **payload, "status": "pending",
+                "verification": None, "mainnet": None, "revoked_at": None}
+            if schema is not None:
+                check(binding, schema)
+            if config is not None:
+                validate_data({**data, "bindings": {**bindings, key: binding}}, config)
+            bindings[key] = binding
+        except (Invalid, KeyError, TypeError, OverflowError) as error:
+            if notes is not None:
+                notes.append(f"{comment['html_url']}: {error}")
 
 
 def scan(api, data, config, schemas, notifications=None):
-    notes = []
+    notes, link_posts = [], []
     for repository in api.pages("/orgs/iceroot-network/repos", type="public"):
         if repository.get("private") is not False or repository.get("archived") or repository.get("fork"):
             continue
@@ -296,7 +323,6 @@ def scan(api, data, config, schemas, notifications=None):
             candidate = copy.deepcopy(data)
             found = []
             try:
-                collect_links(comments, candidate, found)
                 propose_item(api, repo, issue, comments, events, candidate, config, found)
                 for folder in ("entries", "bounties", "bindings"):
                     for value in candidate[folder].values():
@@ -309,6 +335,10 @@ def scan(api, data, config, schemas, notifications=None):
             notes.extend(f"{issue['html_url']}: {x}" for x in found)
             data.clear()
             data.update(candidate)
+            # An existing source can acquire a new link without proposing another reward.
+            link_posts.extend(c for c in comments if (c.get("body") or "").lstrip().startswith("/bounty link"))
+    if link_posts:
+        collect_links(link_posts, data, notes, config=config, schema=schemas["bindings"])
     return notes
 
 
@@ -316,7 +346,10 @@ def record_notifications(data):
     result = []
     for bounty in data["bounties"].values():
         entry = data["entries"].get(bounty["entry"])
-        if not entry or not entry["approval"] or entry["status"] in {"cancelled", "queued", "proposed"}:
+        if entry and entry["status"] == "cancelled":
+            result.append({"source": bounty["source"], "retire_label": "bounty: awaiting binding"})
+            continue
+        if not entry or not entry["approval"] or entry["status"] in {"queued", "proposed"}:
             continue
         settled = entry["status"] in {"paid", "credited"}
         state = entry["status"]
@@ -344,13 +377,14 @@ def notify_sources(api, notifications):
         repo, number = match.groups()
         require(api.request(f"/repos/{repo}").get("private") is False, "source repository is no longer public")
         prefix = f"/repos/{repo}/issues/{number}"
-        marker = f"<!-- iceroot-programs:{notification['marker']} -->"
-        comments = list(api.pages(prefix + "/comments"))
-        # Matching the marker makes reruns idempotent. A copied marker can suppress a
-        # courtesy notification, but cannot authorize a reward or payment.
-        if not any(marker in c.get("body", "") for c in comments):
-            api.request(prefix + "/comments", "POST", {"body": marker + "\n" + notification["body"]})
-            sent += 1
+        if notification.get("body"):
+            marker = f"<!-- iceroot-programs:{notification['marker']} -->"
+            comments = list(api.pages(prefix + "/comments"))
+            # Matching the marker makes reruns idempotent. A copied marker can suppress a
+            # courtesy notification, but cannot authorize a reward or payment.
+            if not any(marker in c.get("body", "") for c in comments):
+                api.request(prefix + "/comments", "POST", {"body": marker + "\n" + notification["body"]})
+                sent += 1
         if notification.get("label") or notification.get("retire_label"):
             names = {label["name"] for label in api.request(prefix)["labels"]}
             if notification.get("label") and notification["label"] not in names:
@@ -361,39 +395,54 @@ def notify_sources(api, notifications):
     return sent
 
 
-def prepare_statement(data, config, month, prepared_at):
+def prepare_statement(data, config, month, prepared_at, notes=None):
     require(re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", month), "invalid statement month")
     cutoff = month_end(month) + timedelta(seconds=1)
     require(instant(prepared_at) >= cutoff, "statement month has not ended")
     key = "MONTH-" + month
+    existing = {tx["entry"]: s["id"] for s in data["statements"].values() for tx in s["transactions"]}
+    if notes is not None:
+        for entry_id, prior in sorted(existing.items()):
+            entry = data["entries"][entry_id]
+            if entry["status"] == "approved":
+                reason = binding_hold(data, config, entry, prepared_at)
+                state = f"held: {reason}" if reason else "outstanding, check statement approval and receipts"
+                notes.append(f"{entry_id} reserved in {prior}, {state}")
+    # Recognition and payment have independent histories. A receipt cannot fill an earnings gap.
+    listed = {e for s in data["statements"].values() for e in s["earned_entries"]}
+    credited = {c for s in data["statements"].values() for c in s["credit_only"]}
+    entries = sorted(data["entries"].values(), key=lambda e: (e["earned_at"], e["id"]))
+    earned = [e["id"] for e in entries if e["id"] not in listed and e["approval"]
+              and e["status"] in {"earned", "bound", "approved", "paid", "credited"}
+              and recognition_month(e) <= month]
+    credits = sorted(b["id"] for b in data["bounties"].values() if b["id"] not in credited
+                     and b["status"] == "accepted" and int(b["amount"]) == 0 and b["recorded_at"][:7] <= month)
     if key in data["statements"]:
+        if notes is not None:
+            for missing in earned + credits:
+                notes.append(f"{key} closed with {missing} unlisted, review in the next statement")
         return
-    existing = {tx["entry"] for s in data["statements"].values() for tx in s["transactions"]}
     genesis = {c["entry"] for g in data["genesis"].values() for c in g["credits"]}
-    periods = statement_periods(config, {"month": month, "prepared_at": prepared_at}, prepared_at)
-    transactions, earned = [], []
-    for entry in sorted(data["entries"].values(), key=lambda e: (e["earned_at"], e["id"])):
+    transactions = []
+    live = mainnet_live(config, instant(prepared_at))
+    for entry in entries:
         if not entry["approval"] or instant(entry["approval"]["at"]) >= cutoff:
             continue
-        # Earnings are listed once, in the month of earning or, for a late approval, of approval.
-        # A cancelled reward is retained as a record but is no earning.
-        if entry["status"] != "cancelled" and recognition_month(entry) == month:
-            earned.append(entry["id"])
-        if (not config["mainnet_at"] or entry["status"] != "approved" or entry["id"] in existing | genesis):
+        if (not live or entry["status"] != "approved" or entry["id"] in existing
+                or entry["id"] in genesis):
             continue
-        if entry["binding"]:
-            try:
-                binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], prepared_at, data["bindings"], config)
-            except Invalid:
-                continue
-        if entry["budget_period"] not in periods:
+        reason = binding_hold(data, config, entry, prepared_at)
+        if reason:
+            if notes is not None:
+                notes.append(f"{entry['id']} held: {reason}")
+            continue
+        if not reserved_for_statement(config, entry, prepared_at):
             continue
         transactions.append({"entry": entry["id"], "pool": data["programs"][entry["program"]]["pool"],
                              **{k: entry[k] for k in ("payment", "fingerprint", "memo", "amount", "related_party")}})
     data["statements"][key] = {"schema_version": 1, "example": False, "id": key, "month": month,
         "prepared_at": prepared_at, "status": "proposed", "approval": None, "transactions": transactions,
-        "earned_entries": earned, "credit_only": [b["id"] for b in data["bounties"].values()
-            if b["status"] == "accepted" and int(b["amount"]) == 0 and b["recorded_at"].startswith(month)]}
+        "earned_entries": earned, "credit_only": credits}
 
 
 def publish(api, config, updates):
@@ -461,7 +510,7 @@ def main():
         notes = [] if args.offline else scan(api, data, config, schemas, notifications)
         notifications.extend(record_notifications(before))
         if args.month:
-            prepare_statement(data, config, args.month, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            prepare_statement(data, config, args.month, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), notes)
         validate_data(data, config)
         updates = {}
         for folder, records in data.items():
