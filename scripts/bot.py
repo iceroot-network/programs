@@ -346,7 +346,10 @@ def record_notifications(data):
     result = []
     for bounty in data["bounties"].values():
         entry = data["entries"].get(bounty["entry"])
-        if not entry or not entry["approval"] or entry["status"] in {"cancelled", "queued", "proposed"}:
+        if entry and entry["status"] == "cancelled":
+            result.append({"source": bounty["source"], "retire_label": "bounty: awaiting binding"})
+            continue
+        if not entry or not entry["approval"] or entry["status"] in {"queued", "proposed"}:
             continue
         settled = entry["status"] in {"paid", "credited"}
         state = entry["status"]
@@ -374,13 +377,14 @@ def notify_sources(api, notifications):
         repo, number = match.groups()
         require(api.request(f"/repos/{repo}").get("private") is False, "source repository is no longer public")
         prefix = f"/repos/{repo}/issues/{number}"
-        marker = f"<!-- iceroot-programs:{notification['marker']} -->"
-        comments = list(api.pages(prefix + "/comments"))
-        # Matching the marker makes reruns idempotent. A copied marker can suppress a
-        # courtesy notification, but cannot authorize a reward or payment.
-        if not any(marker in c.get("body", "") for c in comments):
-            api.request(prefix + "/comments", "POST", {"body": marker + "\n" + notification["body"]})
-            sent += 1
+        if notification.get("body"):
+            marker = f"<!-- iceroot-programs:{notification['marker']} -->"
+            comments = list(api.pages(prefix + "/comments"))
+            # Matching the marker makes reruns idempotent. A copied marker can suppress a
+            # courtesy notification, but cannot authorize a reward or payment.
+            if not any(marker in c.get("body", "") for c in comments):
+                api.request(prefix + "/comments", "POST", {"body": marker + "\n" + notification["body"]})
+                sent += 1
         if notification.get("label") or notification.get("retire_label"):
             names = {label["name"] for label in api.request(prefix)["labels"]}
             if notification.get("label") and notification["label"] not in names:
