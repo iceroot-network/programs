@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
@@ -167,6 +168,8 @@ def propose_item(api, repo, issue, comments, events, data, config, notes=None):
     duplicate = trusted_label(issue, events, "bounty: duplicate", maintainers)
     claim, payload = approved_claim(comments, maintainers, issue["user"]["id"], security, notes)
     uid = claim["user"]["id"]
+    require(all(b["claim_url"] != claim["html_url"] for b in data["bounties"].values()),
+            "claim comment already recorded for another source")
     require(uid not in config["team_ids"], "team members cannot earn")
     require(trusted_label(issue, events, "bounty: approved", maintainers) or duplicate,
             "maintainer acceptance label missing")
@@ -247,34 +250,57 @@ def propose_item(api, repo, issue, comments, events, data, config, notes=None):
             validate_data(data, config)
 
 
-def collect_links(comments, data, notes=None):
+def collect_links(comments, data, notes=None, *, config=None, schema=None):
+    """Append account history in public post order, independently of claim traversal."""
+    staged = defaultdict(list)
+    seen = {b["post_url"] for b in data["bindings"].values()}
     for comment in comments:
         try:
             payload = command(comment, "/bounty link")
-            if payload is None:
+            if payload is None or comment["html_url"] in seen:
                 continue
-            require(set(payload) == {"testnet_address", "signed_at", "message", "public_key", "signature"}, "unknown or missing link fields")
+            require(set(payload) == {"testnet_address", "signed_at", "message", "public_key", "signature"},
+                    "unknown or missing link fields")
             require(comment["created_at"] == comment["updated_at"], "edited link post requires a new post")
-        except Invalid as error:
-            # One participant's malformed or edited link post must not stop everyone else's claim.
+            uid, posted = comment["user"]["id"], comment["created_at"]
+            require(type(uid) is int and uid > 0, "missing numeric link author")
+            require(instant(payload["signed_at"]) <= instant(posted), "signed time is after publication")
+            staged[uid, posted].append((comment, payload))
+            seen.add(comment["html_url"])
+        except (Invalid, KeyError, TypeError) as error:
             if notes is not None:
                 notes.append(f"comment {comment['id']}: {error}")
+
+    bindings = data["bindings"]
+    for (uid, posted), posts in sorted(staged.items()):
+        previous = [b for b in bindings.values() if b["github_user_id"] == uid]
+        last = max(previous, key=lambda b: b["posted_at"], default=None)
+        if len(posts) > 1 or (last and posted <= last["posted_at"]):
+            if notes is not None:
+                for comment, _ in posts:
+                    notes.append(f"{comment['html_url']}: conflicting link time, review account history")
             continue
-        uid = comment["user"]["id"]
-        if any(b["post_url"] == comment["html_url"] for b in data["bindings"].values()):
-            continue
-        previous = sorted([b for b in data["bindings"].values() if b["github_user_id"] == uid], key=lambda b: b["posted_at"])
+        comment, payload = posts[0]
         number = max((int(b["id"].split("-")[-1]) for b in previous), default=0) + 1
         key = f"LINK-{uid}-{number:04d}"
-        data["bindings"][key] = {"schema_version": 1, "example": False, "id": key, "github_user_id": uid,
-            "previous": previous[-1]["id"] if previous else None, "posted_at": comment["created_at"],
-            "effective_at": (instant(comment["created_at"]) + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "post_url": comment["html_url"], "post_author_id": uid, **payload, "status": "pending",
-            "verification": None, "mainnet": None, "revoked_at": None}
+        try:
+            binding = {"schema_version": 1, "example": False, "id": key, "github_user_id": uid,
+                "previous": last["id"] if last else None, "posted_at": posted,
+                "effective_at": (instant(posted) + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "post_url": comment["html_url"], "post_author_id": uid, **payload, "status": "pending",
+                "verification": None, "mainnet": None, "revoked_at": None}
+            if schema is not None:
+                check(binding, schema)
+            if config is not None:
+                validate_data({**data, "bindings": {**bindings, key: binding}}, config)
+            bindings[key] = binding
+        except (Invalid, KeyError, TypeError, OverflowError) as error:
+            if notes is not None:
+                notes.append(f"{comment['html_url']}: {error}")
 
 
 def scan(api, data, config, schemas, notifications=None):
-    notes = []
+    notes, link_posts = [], []
     for repository in api.pages("/orgs/iceroot-network/repos", type="public"):
         if repository.get("private") is not False or repository.get("archived") or repository.get("fork"):
             continue
@@ -297,7 +323,6 @@ def scan(api, data, config, schemas, notifications=None):
             candidate = copy.deepcopy(data)
             found = []
             try:
-                collect_links(comments, candidate, found)
                 propose_item(api, repo, issue, comments, events, candidate, config, found)
                 for folder in ("entries", "bounties", "bindings"):
                     for value in candidate[folder].values():
@@ -310,6 +335,10 @@ def scan(api, data, config, schemas, notifications=None):
             notes.extend(f"{issue['html_url']}: {x}" for x in found)
             data.clear()
             data.update(candidate)
+            # An existing source can acquire a new link without proposing another reward.
+            link_posts.extend(c for c in comments if (c.get("body") or "").lstrip().startswith("/bounty link"))
+    if link_posts:
+        collect_links(link_posts, data, notes, config=config, schema=schemas["bindings"])
     return notes
 
 

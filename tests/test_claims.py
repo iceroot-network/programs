@@ -1,0 +1,91 @@
+"""Run the collector against local public-issue fixtures only."""
+
+import copy
+import json
+import unittest
+
+from test_lifecycle import REPO, Source, item
+from bot import scan
+from schema import load
+from validate import validate, validate_data
+
+LINK = load(REPO / "bindings/examples/LINK-9999999998-0001.json")
+USER = LINK["github_user_id"]
+
+
+def link(number, posted):
+    payload = {k: LINK[k] for k in ("testnet_address", "signed_at", "message", "public_key", "signature")}
+    return {"id": number, "user": {"id": USER}, "created_at": posted, "updated_at": posted,
+            "html_url": f"https://github.com/iceroot-network/example/pull/{number}#issuecomment-{number}",
+            "body": "/bounty link\n" + json.dumps(payload)}
+
+
+class Issues(Source):
+    def __init__(self, numbers):
+        super().__init__("2030-01-01T00:00:00Z")
+        self.items = {n: item(n, "2030-01-01T00:00:00Z", USER) for n in numbers}
+
+    def pages(self, path, **query):
+        if path == "/orgs/iceroot-network/repos":
+            return [{"full_name": "iceroot-network/example", "private": False}]
+        if path.endswith("/issues"):
+            return [issue for issue, _, _ in self.items.values()]
+        number = int(path.split("/")[-2])
+        return self.items[number][1 if path.endswith("/comments") else 2]
+
+
+class CollectedClaims(unittest.TestCase):
+    def setUp(self):
+        self.schemas = {folder: load(REPO / "schemas" / f"{kind}.schema.json")
+                        for folder, kind in (("entries", "entry"), ("bounties", "bounty"), ("bindings", "binding"))}
+        self.data, self.config = validate(REPO)
+        self.config["maintainer_ids"] = [42]
+
+    def test_issue_order_and_preexisting_claims(self):
+        for order in ((1, 2), (2, 1)):
+            for existing in (False, True):
+                with self.subTest(order=order, existing=existing):
+                    data = copy.deepcopy(self.data)
+                    issues = Issues(order)
+                    if existing:
+                        self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                    for n in order:
+                        post = link(n, f"2030-01-0{n + 1}T11:00:00Z")
+                        issues.items[n][1].extend([post, post])
+                    self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                    self.assertEqual(len({b["source"] for b in data["bounties"].values()}), 2)
+                    self.assertEqual(len(data["entries"]), 2)
+                    first, last = data["bindings"].values()
+                    self.assertEqual([first["posted_at"], last["posted_at"]],
+                                     ["2030-01-02T11:00:00Z", "2030-01-03T11:00:00Z"])
+                    self.assertEqual([first["effective_at"], last["effective_at"]],
+                                     ["2030-01-09T11:00:00Z", "2030-01-10T11:00:00Z"])
+                    self.assertEqual((first["previous"], last["previous"]), (None, first["id"]))
+                    validate_data(data, self.config)
+                    snapshot = copy.deepcopy(data)
+                    self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                    self.assertEqual(data, snapshot)
+
+    def test_conflicting_and_invalid_posts_do_not_drop_claims_or_rewrite_history(self):
+        issues = Issues((2, 1))
+        for n in (1, 2):
+            issues.items[n][1].append(link(n, "2030-01-02T00:00:00Z"))
+        malformed = link(3, "2030-01-03T00:00:00Z")
+        malformed["body"] = malformed["body"].replace("IceRoot", "Changed")
+        issues.items[1][1].extend([malformed, link(4, "2030-01-04T00:00:00Z")])
+        notes = scan(issues, self.data, self.config, self.schemas)
+        self.assertEqual(sum("conflicting link time" in n for n in notes), 2)
+        self.assertTrue(any("signed message" in n for n in notes))
+        self.assertEqual(len(self.data["entries"]), 2)
+        self.assertEqual(len(self.data["bindings"]), 1)
+        snapshot = copy.deepcopy(self.data)
+        issues.items[2][1].append(link(5, "2030-01-01T00:00:00Z"))
+        self.assertTrue(scan(issues, self.data, self.config, self.schemas))
+        self.assertEqual(self.data, snapshot)
+
+    def test_claim_comment_cannot_be_reused_on_another_issue(self):
+        issues = Issues((1, 2))
+        issues.items[2][1][0]["html_url"] = issues.items[1][1][0]["html_url"]
+        notes = scan(issues, self.data, self.config, self.schemas)
+        self.assertTrue(any("claim comment already recorded" in note for note in notes))
+        self.assertEqual(len(self.data["entries"]), 1)
