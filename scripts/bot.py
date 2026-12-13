@@ -14,7 +14,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from schema import Invalid, check, instant, load, require
-from validate import ROOT, binding_at, budget_period, month_end, rates_at, recognition_month, reserved_for_statement, validate, validate_data
+from validate import ROOT, binding_hold, budget_period, month_end, rates_at, recognition_month, reserved_for_statement, validate, validate_data
 
 LABELS = {"bounty: critical": "critical", "bounty: high": "high", "bounty: medium": "medium", "bounty: low": "low",
           "bounty: confirmed bug": "bug", "bounty: tier 1": "tier-1", "bounty: tier 2": "tier-2",
@@ -361,14 +361,21 @@ def notify_sources(api, notifications):
     return sent
 
 
-def prepare_statement(data, config, month, prepared_at):
+def prepare_statement(data, config, month, prepared_at, notes=None):
     require(re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", month), "invalid statement month")
     cutoff = month_end(month) + timedelta(seconds=1)
     require(instant(prepared_at) >= cutoff, "statement month has not ended")
     key = "MONTH-" + month
+    existing = {tx["entry"]: s["id"] for s in data["statements"].values() for tx in s["transactions"]}
+    if notes is not None:
+        for entry_id, prior in sorted(existing.items()):
+            entry = data["entries"][entry_id]
+            if entry["status"] == "approved":
+                reason = binding_hold(data, config, entry, prepared_at)
+                state = f"held: {reason}" if reason else "outstanding, check statement approval and receipts"
+                notes.append(f"{entry_id} reserved in {prior}, {state}")
     if key in data["statements"]:
         return
-    existing = {tx["entry"] for s in data["statements"].values() for tx in s["transactions"]}
     genesis = {c["entry"] for g in data["genesis"].values() for c in g["credits"]}
     transactions, earned = [], []
     for entry in sorted(data["entries"].values(), key=lambda e: (e["earned_at"], e["id"])):
@@ -378,13 +385,14 @@ def prepare_statement(data, config, month, prepared_at):
         # A cancelled reward is retained as a record but is no earning.
         if entry["status"] != "cancelled" and recognition_month(entry) == month:
             earned.append(entry["id"])
-        if (not config["mainnet_at"] or entry["status"] != "approved" or entry["id"] in existing | genesis):
+        if (not config["mainnet_at"] or entry["status"] != "approved" or entry["id"] in existing
+                or entry["id"] in genesis):
             continue
-        if entry["binding"]:
-            try:
-                binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], prepared_at, data["bindings"], config)
-            except Invalid:
-                continue
+        reason = binding_hold(data, config, entry, prepared_at)
+        if reason:
+            if notes is not None:
+                notes.append(f"{entry['id']} held: {reason}")
+            continue
         if not reserved_for_statement(config, entry, prepared_at):
             continue
         transactions.append({"entry": entry["id"], "pool": data["programs"][entry["program"]]["pool"],
@@ -460,7 +468,7 @@ def main():
         notes = [] if args.offline else scan(api, data, config, schemas, notifications)
         notifications.extend(record_notifications(before))
         if args.month:
-            prepare_statement(data, config, args.month, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            prepare_statement(data, config, args.month, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), notes)
         validate_data(data, config)
         updates = {}
         for folder, records in data.items():

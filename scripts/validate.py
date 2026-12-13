@@ -147,6 +147,16 @@ def binding_at(binding, user, at, bindings, config):
                 "binding transaction is after the recorded deadline")
 
 
+def binding_hold(data, config, entry, at):
+    """Explain a time-dependent payment hold without relaxing record or receipt checks."""
+    if entry["binding"]:
+        try:
+            binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], at, data["bindings"], config)
+        except Invalid as error:
+            return str(error)
+    return None
+
+
 def validate_data(data, config, examples=False):
     pools = {p["id"]: p for p in config["pools"]}
     require(len(pools) == 5 and set(pools) == {"security", "developer", "campaigns", "reserve", "community"},
