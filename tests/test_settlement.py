@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from bot import prepare_statement
-from prepare import export_statement
+from prepare import export_statement, genesis_manifest
 from schema import Invalid, check, instant, load
-from validate import budget_period, fingerprint, history, memo, month_end, validate, validate_data
+from validate import budget_period, fingerprint, history, manifest_hash, memo, month_end, validate, validate_data
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -274,3 +274,32 @@ class Settlement(unittest.TestCase):
         self.config["mainnet_at"] = "2030-04-01T00:37:01Z"
         with self.assertRaisesRegex(Invalid, "predates mainnet"):
             validate_data(self.data, self.config, True)
+
+    def test_genesis_preview_isolates_late_verification_without_freezing(self):
+        other = self.second_payee()
+        for entry in (self.entry, other):
+            entry.update(status="bound", budget_period="pre-mainnet", earned_at="2030-02-10T00:00:00Z")
+            entry["approval"]["at"] = "2030-02-11T00:00:00Z"
+            self.data["bounties"][entry["id"]]["recorded_at"] = entry["earned_at"]
+        cutoff = self.config["binding_deadline"]
+        verification = self.data["bindings"][other["binding"]]["verification"]
+        verification["at"] = cutoff
+        key = "GENESIS-MAINNET"
+        original = copy.deepcopy(self.data)
+        excluded = []
+        both = genesis_manifest(self.data, self.config, key, cutoff, examples=True, excluded=excluded)
+        self.assertEqual([c["entry"] for c in both["credits"]], ["DEV-0001", "DEV-0002"])
+        self.assertEqual((both["status"], excluded), ("draft", []))
+        self.assertEqual(self.data, original)
+        verification["at"] = utc(instant(cutoff) + timedelta(seconds=1))
+        original = copy.deepcopy(self.data)
+        only = genesis_manifest(self.data, self.config, key, cutoff, examples=True, excluded=excluded)
+        check(only, load(REPO / "schemas/genesis.schema.json"))
+        self.assertEqual([c["entry"] for c in only["credits"]], ["DEV-0001"])
+        self.assertEqual(excluded, [{"entry": "DEV-0002", "reason": "binding used before verification"}])
+        self.assertEqual(only["status"], "draft")
+        self.assertEqual(self.data, original)
+        both["status"] = "frozen"
+        both["sha256"] = manifest_hash(both)
+        with self.assertRaisesRegex(Invalid, "before verification"):
+            validate_data(dict(self.data, genesis={key: both}), self.config, True)

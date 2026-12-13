@@ -83,7 +83,7 @@ To prepare a draft program-reward genesis manifest from reviewed bound entries:
 python3 scripts/prepare.py --genesis GENESIS-MAINNET --cutoff <published-UTC-cutoff> --output payment-output/genesis.json
 ```
 
-Entries approved after the cutoff are left out and listed as deferred, so the earlier credits can still be prepared; the command prints both lists. The cutoff is not decided here. Frozen manifests require published mainnet and binding dates. This manifest is input for review and the genesis builder, not a command that launches a chain.
+The draft lists eligible credits. Review the command output for deferred approvals and each excluded binding with its reason. Verification at the cutoff qualifies, while verification even one second later does not. Previewing the draft leaves entries bound and does not freeze the manifest. The cutoff is not decided here. Frozen manifests require published mainnet and binding dates. This manifest is input for review and the genesis builder, not a command that launches a chain.
 
 ## Binding verification boundary
 
