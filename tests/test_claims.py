@@ -3,6 +3,7 @@
 import copy
 import io
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -134,3 +135,43 @@ class CollectedClaims(unittest.TestCase):
             entry["status"] = "proposed"
             with self.assertRaisesRegex(Invalid, "cancelled entry changed"):
                 history(REPO, "a" * 40, self.data)
+
+    def test_documented_claim_and_signed_link_on_two_scans(self):
+        def template(path, command):
+            text = (REPO / path).read_text()
+            return re.search(r"```text\n(" + re.escape(command) + r".*?)\n```", text, re.S).group(1)
+
+        issues = Issues((1,))
+        issue, comments, events = issues.items[1]
+        del issue["pull_request"]
+        issue.update(closed_at="2029-12-27T00:00:00Z", html_url="https://github.com/iceroot-network/example/issues/1")
+        issue["labels"][0]["name"] = "bounty: confirmed bug"
+        claim, approval = comments
+        claim.update(body=template("BOT.md", "/bounty claim"), id=9, updated_at="2030-01-01T00:01:00Z",
+                     html_url=issue["html_url"] + "#issuecomment-9")
+        approval["body"] = template("BOT.md", "/bounty approve").replace(
+            "<numeric GitHub user id>", str(USER)).replace("<claim comment id>", "9")
+        message = template("bindings/README.md", "IceRoot GitHub link v1")
+        self.assertEqual(message.replace("<numeric id>", str(USER)).replace(
+            "<testnet address>", LINK["testnet_address"]).replace("<YYYY-MM-DDTHH:MM:SSZ>", LINK["signed_at"]),
+            LINK["message"])
+        command, fields = template("bindings/README.md", "/bounty link").split("\n")
+        post = link(12, "2030-01-02T00:00:00Z")
+        post.update(html_url=issue["html_url"] + "#issuecomment-12",
+                    body=command + "\n" + json.dumps({k: LINK[k] for k in json.loads(fields)}))
+        comments.append(post)
+        for maintainers in ([], [42]):
+            notes = scan(issues, self.data, dict(self.config, maintainer_ids=maintainers), self.schemas)
+            self.assertTrue(notes)
+            self.assertFalse(self.data["entries"] or self.data["bindings"])
+        approval["created_at"] = approval["updated_at"] = "2030-01-01T00:02:00Z"
+        self.assertEqual(scan(issues, self.data, self.config, self.schemas), [])
+        self.assertEqual(list(self.data["entries"]), ["BUG-0001"])
+        self.assertEqual(self.data["entries"]["BUG-0001"]["status"], "proposed")
+        self.assertEqual(list(self.data["bindings"]), ["LINK-9999999998-0001"])
+        binding = self.data["bindings"]["LINK-9999999998-0001"]
+        self.assertEqual((binding["status"], binding["effective_at"]), ("pending", "2030-01-09T00:00:00Z"))
+        self.assertEqual(binding["signature"], LINK["signature"])
+        first = copy.deepcopy(self.data)
+        self.assertEqual(scan(issues, self.data, self.config, self.schemas), [])
+        self.assertEqual(self.data, first)
