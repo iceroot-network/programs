@@ -253,3 +253,24 @@ class Settlement(unittest.TestCase):
         february["credit_only"] = ["DEV-0003"]
         with self.assertRaisesRegex(Invalid, "before recording"):
             validate_data(self.data, self.config, True)
+
+    def test_campaign_earnings_before_at_and_after_the_launch_instant(self):
+        self.data["bounties"].clear()
+        self.data["programs"]["DEV"].update(bounty=False, pool="campaigns")
+        self.entry.update(binding=None, budget_period="pre-mainnet")
+        self.entry["payment"]["pool_address"] = "example-campaigns-pool"
+        self.entry.update(fingerprint=fingerprint(self.entry), memo=memo(self.entry))
+        self.data["entries"]["DEV-0002"] = dict(self.entry, id="DEV-0002", status="earned",
+                                               payment=None, fingerprint=None, memo=None)
+        at = "2030-04-01T00:37:00Z"
+        for launch, expected in ((None, []), ("2031-01-01T00:00:00Z", []), ("2030-04-01T00:37:01Z", []),
+                                 (at, ["DEV-0001"]), ("2030-04-01T00:36:59Z", ["DEV-0001"])):
+            with self.subTest(launch=launch):
+                self.data["statements"].clear()
+                self.config["mainnet_at"] = launch
+                march = self.close("2030-03", at)
+                self.assertEqual(march["earned_entries"], ["DEV-0001", "DEV-0002"])
+                self.assertEqual([row["entry"] for row in march["transactions"]], expected)
+        self.config["mainnet_at"] = "2030-04-01T00:37:01Z"
+        with self.assertRaisesRegex(Invalid, "predates mainnet"):
+            validate_data(self.data, self.config, True)

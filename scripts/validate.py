@@ -52,8 +52,12 @@ def manifest_hash(manifest):
                                     separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def mainnet_live(config, now):
+    return config["mainnet_at"] is not None and now >= instant(config["mainnet_at"])
+
+
 def budget_period(config, now):
-    if not config["mainnet_at"] or now < instant(config["mainnet_at"]):
+    if not mainnet_live(config, now):
         return "pre-mainnet"
     launch = instant(config["mainnet_at"])
     years = now.year - launch.year
@@ -334,7 +338,7 @@ def validate_data(data, config, examples=False):
             for field in ("payment", "fingerprint", "memo", "amount", "related_party"):
                 require(tx[field] == entry[field], f"statement payment mismatch: {field}")
             require(instant(entry["approval"]["at"]) <= instant(statement["prepared_at"]), "statement predates listing approval")
-            require(instant(statement["prepared_at"]) >= instant(config["mainnet_at"]), "statement predates mainnet")
+            require(mainnet_live(config, instant(statement["prepared_at"])), "statement predates mainnet")
             if entry["binding"]:
                 binding_at(bindings[entry["binding"]], entry["github_user_id"], statement["prepared_at"], bindings, config)
             require(reserved_for_statement(config, entry, statement["prepared_at"]),
@@ -388,7 +392,7 @@ def validate_data(data, config, examples=False):
             require(entry["id"] in frozen_credits, "credited entry missing from frozen genesis manifest")
         if entry["status"] == "paid":
             require(entry["id"] in assigned, "paid entry missing from monthly statement")
-            require(config["mainnet_at"] and instant(entry["receipt"]["confirmed_at"]) >= instant(config["mainnet_at"]),
+            require(mainnet_live(config, instant(entry["receipt"]["confirmed_at"])),
                     "payment confirmed before mainnet")
             if entry["binding"]:
                 binding_at(bindings[entry["binding"]], entry["github_user_id"], entry["receipt"]["confirmed_at"], bindings, config)
