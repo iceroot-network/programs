@@ -14,7 +14,8 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from schema import Invalid, check, instant, load, require
-from validate import ROOT, binding_hold, budget_period, month_end, rates_at, recognition_month, reserved_for_statement, validate, validate_data
+from validate import (ROOT, binding_hold, budget_period, mainnet_live, month_end, rates_at, recognition_month,
+                      reserved_for_statement, validate, validate_data)
 
 LABELS = {"bounty: critical": "critical", "bounty: high": "high", "bounty: medium": "medium", "bounty: low": "low",
           "bounty: confirmed bug": "bug", "bounty: tier 1": "tier-1", "bounty: tier 2": "tier-2",
@@ -390,10 +391,11 @@ def prepare_statement(data, config, month, prepared_at, notes=None):
         return
     genesis = {c["entry"] for g in data["genesis"].values() for c in g["credits"]}
     transactions = []
+    live = mainnet_live(config, instant(prepared_at))
     for entry in entries:
         if not entry["approval"] or instant(entry["approval"]["at"]) >= cutoff:
             continue
-        if (not config["mainnet_at"] or entry["status"] != "approved" or entry["id"] in existing
+        if (not live or entry["status"] != "approved" or entry["id"] in existing
                 or entry["id"] in genesis):
             continue
         reason = binding_hold(data, config, entry, prepared_at)
