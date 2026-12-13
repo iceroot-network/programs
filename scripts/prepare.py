@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from schema import Invalid, instant, require
-from validate import binding_at, manifest_hash, statement_periods, validate, validate_data
+from validate import binding_at, budget_period, manifest_hash, reserved_for_statement, validate, validate_data
 
 
 def export_statement(data, config, key, now):
@@ -25,7 +25,9 @@ def export_statement(data, config, key, now):
         if entry["status"] == "paid":
             continue
         require(entry["status"] == "approved", "entry has already settled or lost approval")
-        require(entry["budget_period"] in statement_periods(config, statement, now),
+        require(reserved_for_statement(config, entry, statement["prepared_at"]),
+                "statement payment uses the wrong yearly budget period")
+        require(budget_period(config, instant(now)) == budget_period(config, instant(statement["approval"]["at"])),
                 "yearly budget period changed; review before export")
         if entry["binding"]:
             binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], now, data["bindings"], config)

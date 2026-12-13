@@ -76,16 +76,14 @@ def recognition_month(entry):
     return max(entry["earned_at"][:7], entry["approval"]["at"][:7])
 
 
-def statement_periods(config, statement, at):
-    """Budget periods an approved entry may carry when its statement is paid at `at`: the period
-    at that time and, when the statement's month closed in the previous budget year, that
-    earlier period too. Its reservation then stays in the year it was earned."""
-    periods = {budget_period(config, instant(at))}
-    ended = budget_period(config, month_end(statement["month"]))
-    if ended != budget_period(config, instant(statement["prepared_at"])) and \
-            budget_period(config, instant(statement["prepared_at"])) in periods:
-        periods.add(ended)
-    return periods
+def reserved_for_statement(config, entry, prepared_at):
+    """A reservation can start at earning or later after queue review, never in a future year."""
+    def number(period):
+        return 0 if period == "pre-mainnet" else int(period.removeprefix("year-"))
+
+    return (entry["budget_period"] is not None and
+            number(budget_period(config, instant(entry["earned_at"]))) <= number(entry["budget_period"])
+            <= number(budget_period(config, instant(prepared_at))))
 
 
 def address(value, prefix, example=False):
@@ -334,7 +332,7 @@ def validate_data(data, config, examples=False):
             require(instant(statement["prepared_at"]) >= instant(config["mainnet_at"]), "statement predates mainnet")
             if entry["binding"]:
                 binding_at(bindings[entry["binding"]], entry["github_user_id"], statement["prepared_at"], bindings, config)
-            require(entry["budget_period"] in statement_periods(config, statement, statement["prepared_at"]),
+            require(reserved_for_statement(config, entry, statement["prepared_at"]),
                     "statement payment uses the wrong yearly budget period")
             if statement["status"] == "paid":
                 require(entry["status"] == "paid", "paid statement contains unpaid entry")
@@ -383,8 +381,6 @@ def validate_data(data, config, examples=False):
                     "payment confirmed before mainnet")
             if entry["binding"]:
                 binding_at(bindings[entry["binding"]], entry["github_user_id"], entry["receipt"]["confirmed_at"], bindings, config)
-            require(entry["budget_period"] in statement_periods(config, assigned[entry["id"]], entry["receipt"]["confirmed_at"]),
-                    "receipt falls outside the reserved yearly budget period")
 
 
 def validate(root, examples=False):
@@ -419,6 +415,8 @@ def history(root, base, data):
             require(old["source"] == current["source"] and old["github_user_id"] == current["github_user_id"],
                     "bounty id reused for different work or recipient")
         if parts[0] == "entries":
+            if old["approval"] and old["budget_period"] and current["status"] != "cancelled":
+                require(old["budget_period"] == current["budget_period"], "approved budget reservation changed")
             for key in ("program", "github_user_id", "earned_at"):
                 require(old[key] == current[key], "entry id reused")
 
