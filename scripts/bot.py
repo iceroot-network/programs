@@ -14,7 +14,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from schema import Invalid, check, instant, load, require
-from validate import ROOT, binding_at, budget_period, month_end, rates_at, recognition_month, statement_periods, validate, validate_data
+from validate import ROOT, binding_at, budget_period, month_end, rates_at, recognition_month, reserved_for_statement, validate, validate_data
 
 LABELS = {"bounty: critical": "critical", "bounty: high": "high", "bounty: medium": "medium", "bounty: low": "low",
           "bounty: confirmed bug": "bug", "bounty: tier 1": "tier-1", "bounty: tier 2": "tier-2",
@@ -370,7 +370,6 @@ def prepare_statement(data, config, month, prepared_at):
         return
     existing = {tx["entry"] for s in data["statements"].values() for tx in s["transactions"]}
     genesis = {c["entry"] for g in data["genesis"].values() for c in g["credits"]}
-    periods = statement_periods(config, {"month": month, "prepared_at": prepared_at}, prepared_at)
     transactions, earned = [], []
     for entry in sorted(data["entries"].values(), key=lambda e: (e["earned_at"], e["id"])):
         if not entry["approval"] or instant(entry["approval"]["at"]) >= cutoff:
@@ -386,7 +385,7 @@ def prepare_statement(data, config, month, prepared_at):
                 binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], prepared_at, data["bindings"], config)
             except Invalid:
                 continue
-        if entry["budget_period"] not in periods:
+        if not reserved_for_statement(config, entry, prepared_at):
             continue
         transactions.append({"entry": entry["id"], "pool": data["programs"][entry["program"]]["pool"],
                              **{k: entry[k] for k in ("payment", "fingerprint", "memo", "amount", "related_party")}})
