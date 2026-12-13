@@ -71,8 +71,7 @@ def month_end(month):
 
 
 def recognition_month(entry):
-    """The one monthly statement that lists an approved entry among its earnings: the month of
-    earning, or the month of approval when approval came after that month closed."""
+    """Earliest close eligible to recognize this earning, including a delayed approval."""
     return max(entry["earned_at"][:7], entry["approval"]["at"][:7])
 
 
@@ -315,7 +314,7 @@ def validate_data(data, config, examples=False):
 
     assigned = {}
     receipts = set()
-    listed = {}
+    listed, credits = set(), set()
     for statement in statements.values():
         require(statement["id"] == "MONTH-" + statement["month"], "statement id disagrees with month")
         require(statement["prepared_at"][:7] > statement["month"], "statement month has not ended")
@@ -324,10 +323,6 @@ def validate_data(data, config, examples=False):
         if statement["approval"]:
             require(instant(statement["approval"]["at"]) >= instant(statement["prepared_at"]),
                     "statement approval predates preparation")
-        for key in statement["earned_entries"]:
-            require(key in entries, "unknown earned entry in statement")
-        for key in statement["credit_only"]:
-            require(key in bounties and int(bounties[key]["amount"]) == 0, "invalid credit-only item")
         for tx in statement["transactions"]:
             key = tx["entry"]
             require(config["mainnet_at"] is not None, "cannot prepare transfers before mainnet")
@@ -353,12 +348,18 @@ def validate_data(data, config, examples=False):
                         "receipt predates statement approval")
                 require(entry["receipt"]["transaction_id"] not in receipts, "transaction receipt reused for multiple entries")
                 receipts.add(entry["receipt"]["transaction_id"])
-    for statement in statements.values():
         for key in statement["earned_entries"]:
+            require(key in entries, "unknown earned entry in statement")
             require(key not in listed, "earning listed in more than one statement")
-            listed[key] = statement["id"]
-            require(entries[key]["approval"] is not None and recognition_month(entries[key]) == statement["month"],
-                    "earned entry belongs to another statement month")
+            listed.add(key)
+            require(entries[key]["approval"] is not None and recognition_month(entries[key]) <= statement["month"],
+                    "earned entry belongs to a later statement month")
+        for key in statement["credit_only"]:
+            require(key in bounties and bounties[key]["status"] == "accepted" and int(bounties[key]["amount"]) == 0,
+                    "invalid credit-only item")
+            require(bounties[key]["recorded_at"][:7] <= statement["month"], "credit listed before recording")
+            require(key not in credits, "credit listed in more than one statement")
+            credits.add(key)
     credited = set()
     frozen_credits = set()
     for manifest in manifests.values():
@@ -414,6 +415,9 @@ def history(root, base, data):
         old = json.loads(subprocess.check_output(["git", "show", f"{base}:{path}"], cwd=root, text=True))
         current = data[parts[0]].get(old["id"])
         require(current is not None, f"historical id removed: {old['id']}; retain cancelled records")
+        if parts[0] == "statements" and old["status"] == "approved":
+            for key in ("earned_entries", "credit_only"):
+                require(old[key] == current[key], "approved recognition changed, use a later statement")
         if parts[0] == "bindings":
             for key in old.keys() - {"status", "verification", "mainnet", "revoked_at"}:
                 require(old[key] == current[key], "changed link requires a new record and seven-day wait")

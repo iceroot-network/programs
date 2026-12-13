@@ -374,17 +374,25 @@ def prepare_statement(data, config, month, prepared_at, notes=None):
                 reason = binding_hold(data, config, entry, prepared_at)
                 state = f"held: {reason}" if reason else "outstanding, check statement approval and receipts"
                 notes.append(f"{entry_id} reserved in {prior}, {state}")
+    # Recognition and payment have independent histories. A receipt cannot fill an earnings gap.
+    listed = {e for s in data["statements"].values() for e in s["earned_entries"]}
+    credited = {c for s in data["statements"].values() for c in s["credit_only"]}
+    entries = sorted(data["entries"].values(), key=lambda e: (e["earned_at"], e["id"]))
+    earned = [e["id"] for e in entries if e["id"] not in listed and e["approval"]
+              and e["status"] in {"earned", "bound", "approved", "paid", "credited"}
+              and recognition_month(e) <= month]
+    credits = sorted(b["id"] for b in data["bounties"].values() if b["id"] not in credited
+                     and b["status"] == "accepted" and int(b["amount"]) == 0 and b["recorded_at"][:7] <= month)
     if key in data["statements"]:
+        if notes is not None:
+            for missing in earned + credits:
+                notes.append(f"{key} closed with {missing} unlisted, review in the next statement")
         return
     genesis = {c["entry"] for g in data["genesis"].values() for c in g["credits"]}
-    transactions, earned = [], []
-    for entry in sorted(data["entries"].values(), key=lambda e: (e["earned_at"], e["id"])):
+    transactions = []
+    for entry in entries:
         if not entry["approval"] or instant(entry["approval"]["at"]) >= cutoff:
             continue
-        # Earnings are listed once, in the month of earning or, for a late approval, of approval.
-        # A cancelled reward is retained as a record but is no earning.
-        if entry["status"] != "cancelled" and recognition_month(entry) == month:
-            earned.append(entry["id"])
         if (not config["mainnet_at"] or entry["status"] != "approved" or entry["id"] in existing
                 or entry["id"] in genesis):
             continue
@@ -399,8 +407,7 @@ def prepare_statement(data, config, month, prepared_at, notes=None):
                              **{k: entry[k] for k in ("payment", "fingerprint", "memo", "amount", "related_party")}})
     data["statements"][key] = {"schema_version": 1, "example": False, "id": key, "month": month,
         "prepared_at": prepared_at, "status": "proposed", "approval": None, "transactions": transactions,
-        "earned_entries": earned, "credit_only": [b["id"] for b in data["bounties"].values()
-            if b["status"] == "accepted" and int(b["amount"]) == 0 and b["recorded_at"].startswith(month)]}
+        "earned_entries": earned, "credit_only": credits}
 
 
 def publish(api, config, updates):
