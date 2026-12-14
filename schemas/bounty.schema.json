@@ -21,6 +21,7 @@
     "relationship",
     "duplicate_of",
     "advisory",
+    "rate_basis_at",
     "recorded_at"
   ],
   "properties": {
@@ -174,6 +175,11 @@
           }
         }
       ]
+    },
+    "rate_basis_at": {
+      "description": "Verified UTC arrival of the original report or pull request.",
+      "type": "string",
+      "format": "date-time"
     },
     "recorded_at": {
       "type": "string",

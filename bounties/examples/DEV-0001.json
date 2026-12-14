@@ -15,5 +15,6 @@
   "relationship": "Example project affiliated with the team",
   "duplicate_of": null,
   "advisory": null,
+  "rate_basis_at": "2030-01-30T00:00:00Z",
   "recorded_at": "2030-03-02T00:00:00Z"
 }

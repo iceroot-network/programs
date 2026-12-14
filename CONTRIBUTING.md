@@ -2,7 +2,7 @@
 
 ## Contributor License Agreement
 
-Sign the IceRoot [Contributor License Agreement](https://github.com/iceroot-network/.github/blob/prod/CLA.md) once, on your first pull request, by commenting with the sentence the CLA check asks for. You keep your copyright. If you contribute for an employer, read section 8 of the agreement first.
+Outside pull requests are welcome against `dev`. Sign the IceRoot [Contributor License Agreement](https://github.com/iceroot-network/.github/blob/prod/CLA.md) once before your first merge by following the [signing instructions](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md#contributor-license-agreement). You keep your copyright. If you contribute for an employer, read section 8 of the agreement first. You cannot earn a bounty until you sign.
 
 Issues are welcome. Please open one for a bug, a question or an idea. Private
 security reports are welcome too. Send them as [SECURITY.md](SECURITY.md)
@@ -12,7 +12,7 @@ Everything in this repository is licensed as the [README](README.md) says.
 
 ## Changes by pull request
 
-Maintainers propose changes by pull request. Include the program, evidence, amount in base units, eligibility and related-party disclosure. Do not include unpublished vulnerability details, secrets or personal information. Use [private reporting](https://github.com/iceroot-network/.github/security/advisories/new) for vulnerabilities.
+Propose changes by pull request. For a program or record change, include the program, evidence, amount in base units, eligibility and related-party disclosure. Do not include unpublished vulnerability details, secrets or personal information. Use [private reporting](https://github.com/iceroot-network/.github/security/advisories/new) for vulnerabilities.
 
 Read [the program rules](README.md), [the data format](FORMAT.md) and the relevant folder README. Match each filename to its record id. Accepted bounty metadata and the entry share an id. Retain rejected and cancelled records. Do not change a settled record or silently replace a signed link. Add a new link revision and allow seven days.
 
@@ -26,7 +26,9 @@ python3 -m unittest discover -s tests -v
 
 For a change to existing history, also run `python3 scripts/validate.py --base <full-base-commit-hash>`. CI runs this comparison on pull requests and pushes where a prior commit exists.
 
-Maintainers check ratings, the first complete report, duplicates and root causes, claim authorship, team exclusion, related-party disclosures, signed links and chain evidence. They review pool and program budgets together. New bot records are proposals. Once the listing merges, record its approval URL and UTC merge time. Approving an entry does not sign a payment. Two pool keys must approve each payment separately in the wallet.
+Maintainers check the CLA, ratings, the first complete report, duplicates and root causes, claim authorship, team exclusion, related-party disclosures, signed links and chain evidence. They review pool and program budgets together. New bot records are proposals. Once the listing merges, record its approval URL and UTC merge time. Approving an entry does not sign a payment. Two pool keys must approve each payment separately in the wallet.
+
+The [rate](BOT.md#rates-and-cap-priority) follows the earliest verified UTC arrival of the report or pull request, including the original private report for security issues. Later acceptance and claim edits leave the rate unchanged. Posted tasks keep the announced offer. In one scan, verified acceptance time determines priority under the cap, with ties broken by item URL in ascending order. Older queued rewards go first at rollover. The **Bounty records** workflow is currently disabled.
 
 For a monthly run, review and merge the proposed statement, then record its approval and export the unsigned instructions. Check addresses, network, fees, current balance, finality and memo in the signing tool. Record the final transaction receipt afterward. Paid contributions get a `bounty: paid` label and a record link on their GitHub issue or pull request (the bot adds them with `--notify`).
 

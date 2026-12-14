@@ -9,7 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from bot import GitHub, collect_links, notify_sources, prepare_statement, propose_item, publish, scan, trusted_label
 from schema import Invalid, load
-from validate import validate, validate_data
+from validate import RATE_SCHEDULE, RATES, ROOT, validate, validate_data
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -26,6 +26,7 @@ class PublicAPI:
             return {"merged_at": "2026-08-02T00:00:00Z" if self.merged else None}
         if "/security-advisories/" in path:
             return {"state": "published" if self.published else "draft", "published_at": "2026-08-02T00:00:00Z",
+                    "created_at": "2026-07-31T23:59:59Z",
                     "severity": "high", "html_url": "https://github.com/iceroot-network/example/security/advisories/GHSA-cccc-cccc-cccc"}
         raise AssertionError(path)
 
@@ -35,6 +36,7 @@ class Bot(unittest.TestCase):
         self.data, self.config = validate(REPO)
         self.config["maintainer_ids"] = [42]
         self.issue = {"id": 77, "number": 1, "html_url": "https://github.com/iceroot-network/example/pull/1",
+                      "created_at": "2026-08-01T00:00:00Z",
                       "user": {"id": 123}, "state": "closed", "pull_request": {},
                       "labels": [{"name": "bounty: tier 3"}, {"name": "bounty: approved"}]}
         self.events = [{"id": i, "event": "labeled", "actor": {"id": 42}, "label": label,
@@ -109,9 +111,34 @@ class Bot(unittest.TestCase):
 
     def test_published_advisory_becomes_security_entry(self):
         self.security()
-        self.propose()
-        validate_data(self.data, self.config)
-        self.assertEqual(list(self.data["entries"]), ["SEC-0001"])
+        self.issue["created_at"] = "2026-08-03T00:00:00Z"
+        self.claim["created_at"] = self.claim["updated_at"] = "2026-08-04T00:00:00Z"
+        self.approval["created_at"] = self.approval["updated_at"] = "2026-08-04T00:01:00Z"
+        schedule = RATE_SCHEDULE + [("2026-08-01T00:00:00Z", {**RATES, "high": 10000})]
+        with patch("validate.RATE_SCHEDULE", schedule):
+            self.propose()
+            validate_data(self.data, self.config)
+            record = self.data["bounties"]["SEC-0001"]
+            self.assertEqual(record["rate_basis_at"], "2026-07-31T23:59:59Z")
+            self.assertEqual(record["amount"], str(12500 * ROOT))
+            self.assertEqual(list(self.data["entries"]), ["SEC-0001"])
+            record["rate_basis_at"] = "2026-08-03T00:00:00Z"
+            record["amount"] = self.data["entries"]["SEC-0001"]["amount"] = str(10000 * ROOT)
+            with self.assertRaisesRegex(Invalid, "advisory publication"):
+                validate_data(self.data, self.config)
+
+    def test_missing_arrival_cannot_fall_back_to_claim_or_publication(self):
+        del self.issue["created_at"]
+        with self.assertRaisesRegex(Invalid, "arrival time"):
+            self.propose()
+        self.security()
+        self.issue["created_at"] = "2026-08-03T00:00:00Z"
+        api = PublicAPI()
+        advisory = api.request("/security-advisories/example")
+        del advisory["created_at"]
+        with patch.object(api, "request", return_value=advisory), self.assertRaisesRegex(Invalid, "arrival time"):
+            self.propose(api)
+        self.assertEqual(self.data["bounties"], {})
 
     def test_advisory_in_organisation_repository_is_found(self):
         class OrgAdvisory(PublicAPI):

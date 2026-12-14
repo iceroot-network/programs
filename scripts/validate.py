@@ -20,7 +20,7 @@ RATES = {"critical": 50000, "high": 12500, "medium": 2500, "low": 500,
          "bug": 250, "tier-1": 2500, "tier-2": 1000, "tier-3": 250,
          "credit": 0, "none": 0}
 # Reward tables in force from a UTC time, oldest first. A record is checked against the table in
-# force when its work was recorded, so a quarterly change never invalidates earlier rewards.
+# force when the report or pull request arrived, even if it was accepted in a later quarter.
 # To change the rates, append a new (effective_from, table) pair after review; never edit an old one.
 RATE_SCHEDULE = [("1970-01-01T00:00:00Z", RATES)]
 
@@ -291,19 +291,26 @@ def validate_data(data, config, examples=False):
         allowed = {"security": {"critical", "high", "medium", "low"}, "bug": {"bug"},
                    "contribution": {"tier-1", "tier-2", "tier-3", "posted", "credit", "none"}}
         require(rating in allowed[bounty["kind"]], "rating does not match bounty kind")
+        arrival = instant(bounty.get("rate_basis_at"))
+        recorded = instant(bounty["recorded_at"])
+        require(arrival <= recorded, "rate basis postdates recording")
         if rating == "posted":
             require(0 < int(bounty["amount"]) <= 12500 * ROOT, "posted bounty exceeds limit")
         else:
-            require(int(bounty["amount"]) == rates_at(bounty["recorded_at"])[rating] * ROOT, "amount differs from provisional table")
+            require(int(bounty["amount"]) == rates_at(bounty["rate_basis_at"])[rating] * ROOT,
+                    "amount differs from provisional table at arrival")
         if bounty["kind"] == "security":
             require(bounty["advisory"] is not None and bounty["advisory"]["private_report_confirmed"],
                     "security reward needs a published advisory and private-first confirmation")
+            require(arrival <= instant(bounty["advisory"]["published_at"]) <= recorded,
+                    "advisory publication must fall between private report arrival and recording")
         else:
             require(bounty["advisory"] is None, "unexpected advisory")
         require((bounty["status"] == "duplicate") == (bounty["duplicate_of"] is not None), "duplicate reference missing or unexpected")
         if bounty["entry"]:
             require(bounty["entry"] == bounty["id"] in entries, "bounty and entry must share one id")
             entry = entries[bounty["entry"]]
+            require(entry["earned_at"] == bounty["recorded_at"], "bounty and entry disagree on earning time")
             for field in ("amount", "github_user_id", "related_party", "relationship"):
                 require(entry[field] == bounty[field], f"bounty and entry disagree: {field}")
             require(entry["program"] == {"security": "SEC", "bug": "BUG", "contribution": "DEV"}[bounty["kind"]], "wrong bounty pool program")
@@ -431,6 +438,7 @@ def history(root, base, data):
         if parts[0] == "bounties":
             require(old["source"] == current["source"] and old["github_user_id"] == current["github_user_id"],
                     "bounty id reused for different work or recipient")
+            require(old["rate_basis_at"] == current["rate_basis_at"], "bounty rate basis changed")
         if parts[0] == "entries":
             if old["status"] == "cancelled":
                 require(current == old, "cancelled entry changed")

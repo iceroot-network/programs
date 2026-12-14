@@ -144,7 +144,8 @@ class CollectedClaims(unittest.TestCase):
         issues = Issues((1,))
         issue, comments, events = issues.items[1]
         del issue["pull_request"]
-        issue.update(closed_at="2029-12-27T00:00:00Z", html_url="https://github.com/iceroot-network/example/issues/1")
+        issue.update(created_at="2029-12-26T00:00:00Z", closed_at="2029-12-27T00:00:00Z",
+                     html_url="https://github.com/iceroot-network/example/issues/1")
         issue["labels"][0]["name"] = "bounty: confirmed bug"
         claim, approval = comments
         claim.update(body=template("BOT.md", "/bounty claim"), id=9, updated_at="2030-01-01T00:01:00Z",

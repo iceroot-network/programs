@@ -4,7 +4,9 @@ The Python bot reads public GitHub repositories, labels, label-event actors and 
 
 ## Setup
 
-1. Merge this repository's initial contents and enable Actions. Configure reviewed pull requests and the `validate` check for the default branch. Put numeric maintainer GitHub ids and known team ids in `config.json`, through review. Empty maintainer ids intentionally mean no trusted ratings.
+The **Bounty records** workflow is disabled. The schedule and notification steps below describe how it works when enabled. Claim and account-link comments are not collected automatically while it is disabled.
+
+1. [config.json](config.json) lists the numeric GitHub IDs trusted to confirm claims and labels in `maintainer_ids`. The same two accounts are listed in `team_ids` and cannot earn rewards. Review changes to either list by pull request.
 2. Install the labels below on the public repositories. The collector discovers public, non-archived, non-fork repositories in `iceroot-network`; `solar-core-ref` is excluded. No repository count is assumed.
 3. For pull request creation, set the secret **`PROGRAMS_BOT_TOKEN`** to an organization-approved fine-grained token. Grant contents write and pull requests write on `programs`, and issues and pull requests write on source repositories for courtesy comments and display labels. Public advisory reads must also be available. The scheduled job uses `--notify` to greet first-time contributors and synchronize reviewed reward and binding notices. Omit `--notify` and grant only source read permissions to disable those source writes. The bot never changes portal pages.
 4. A GitHub App installation token with equivalent permissions can replace the token. Mint a short-lived token in a trusted workflow step and pass it as `PROGRAMS_BOT_TOKEN`. The supplied workflow does not store or mint an App private key. Set repository variables `PROGRAMS_COMMIT_NAME` and `PROGRAMS_COMMIT_EMAIL` to the project's approved commit identity. Dates use UTC; commit messages have no trailers.
@@ -12,7 +14,7 @@ The Python bot reads public GitHub repositories, labels, label-event actors and 
 
 Without `PROGRAMS_BOT_TOKEN`, scheduled and manual runs use the read-only `GITHUB_TOKEN` for public reads and save downloadable artifacts. No remote write occurs, even with `--write`. Outside Actions, authenticated public reads can use `GITHUB_TOKEN`, or run without a token subject to GitHub's lower rate limit. An outage, rate limit or refused token (any API error other than "not found") stops the run with no output, instead of treating a partial scan as complete; rerun it later. A missing item (404) is a finding about that item only. No live GitHub run is needed for tests.
 
-The workflow runs at minute 17 hourly and at 00:37 UTC on the first of the month. Scheduled workflows use the default branch and may be delayed or disabled after inactivity; use a manual run when needed. See [GitHub's scheduling documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). Manual runs accept an optional closed UTC month. Overlapping runs are serialized. An existing bot pull request is preserved for review; new changes remain in the artifact until it is resolved. The bot verifies that its checkout still matches the default branch before publishing.
+When enabled, the workflow runs at minute 17 hourly and at 00:37 UTC on the first of the month. Scheduled workflows use the default branch and may be delayed or disabled after inactivity. See [GitHub's scheduling documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). Manual runs accept an optional closed UTC month. Overlapping runs are serialized. An existing bot pull request is preserved for review. New changes remain in the artifact until it is resolved. The bot verifies that its checkout still matches the default branch before publishing.
 
 ## Labels
 
@@ -51,9 +53,15 @@ For a posted task, a listed maintainer writes an unedited `/bounty offer <whole 
 
 From the same GitHub account, [sign with your existing testnet account and post the link](bindings/README.md) in a separate, unedited comment on that item. A successful scan of a new claim proposes the reward and records a valid link as `pending`. A later scan of a recorded source can add a new link. Link history follows GitHub publication time across issues. Reviewers check conflicting posts separately.
 
-If the proposal is missing, check the rating and acceptance labels, both numbers in the approval, and whether a claim edit requires fresh approval. Check that the link comment was never edited. A maintainer can check `review.json` and the configured `maintainer_ids` in [config.json](config.json). An empty list cannot authorize a claim. Claim approval, merged listing approval and signature verification are separate steps.
+If the proposal is missing, check the rating and acceptance labels, both numbers in the approval, and whether a claim edit requires fresh approval. Check that the link comment was never edited. A maintainer can check the scan's `review.json` and the approver's numeric GitHub ID in [config.json](config.json). Claim approval, merged listing approval and signature verification are separate steps.
 
-Existing source items are not awarded twice. Existing accepted records are never silently repriced when labels change. A reward is dated at its verified acceptance (merge, close or advisory publication) when that is later than the claim, and is priced from the reward table in force then (`RATE_SCHEDULE` in `scripts/validate.py`; a quarterly change appends a new table and earlier records keep validating). Team exclusion is checked when a claim is proposed and at approval; joining the team later does not invalidate an approved or settled reward.
+Reviewers must confirm the claimant has [signed the CLA](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md#contributor-license-agreement) before approving a reward. The collector checks team exclusion at proposal time. Reviewers check again at approval. Joining the team later does not invalidate an approved or settled reward.
+
+## Rates and cap priority
+
+- **Arrival sets the rate.** The collector stores the earliest verified submission time in UTC as `rate_basis_at`. It uses the issue or pull request's GitHub `created_at`. For a private report it uses the published advisory's `created_at`. Before confirming private intake, verify that this matches the original report. If it differs or is unavailable, review the original submission time and amount manually before listing. Never use the public tracking issue or publication date as a substitute.
+- **The table applies from its UTC start time.** Append quarterly tables to `RATE_SCHEDULE` in `scripts/validate.py`. Closing, merging, publishing, claiming or editing a claim cannot reprice a report or pull request. Posted tasks use the original offer. Existing sources retain their records on later scans.
+- **Verified acceptance sets cap priority.** The later of the last claim update and the applicable merge, closure or advisory publication sets `recorded_at`, the entry's `earned_at` and its initial budget period. Across all repositories in a scan, each pool reserves its cap in order of verified acceptance time, with ties broken by item URL in ascending order. Older queued rewards retain priority at rollover.
 
 ## Review and payment
 
