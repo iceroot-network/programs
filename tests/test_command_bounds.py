@@ -3,6 +3,7 @@
 import copy
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -62,6 +63,14 @@ class CommandBounds(unittest.TestCase):
 
     def test_null_body_is_not_a_command(self):
         self.assertIsNone(command(post(1, 1, None), "/bounty claim"))
+
+    def test_nested_record_file_is_invalid(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "record.json"
+            for text in ("[" * 200000 + "]" * 200000, "[" * 60000):
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(size=len(text)), self.assertRaises(Invalid):
+                    load(path)
 
 
 class Participants(unittest.TestCase):

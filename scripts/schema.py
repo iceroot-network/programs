@@ -21,8 +21,11 @@ def load(path):
             require(key not in result, f"duplicate JSON key: {key}")
             result[key] = value
         return result
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs,
-                      parse_constant=lambda value: require(False, f"invalid number: {value}"))
+    try:
+        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs,
+                          parse_constant=lambda value: require(False, f"invalid number: {value}"))
+    except RecursionError:
+        raise Invalid(f"{path.name}: JSON is nested too deeply") from None
 
 
 def instant(value):
