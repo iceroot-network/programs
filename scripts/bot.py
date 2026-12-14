@@ -160,7 +160,8 @@ def next_id(data, program):
     return f"{program}-{max(numbers, default=0) + 1:04d}"
 
 
-def propose_item(api, repo, issue, comments, events, data, config, notes=None):
+def review_item(api, repo, issue, comments, events, data, config, notes=None):
+    """Verify the source once, without allocating an id or reserving a cap."""
     source = issue["html_url"]
     if any(b["source"] == source for b in data["bounties"].values()):
         return
@@ -172,12 +173,9 @@ def propose_item(api, repo, issue, comments, events, data, config, notes=None):
     rating = ratings[0]
     security = rating in {"critical", "high", "medium", "low"}
     kind = "security" if security else "bug" if rating == "bug" else "contribution"
-    program = {"security": "SEC", "bug": "BUG", "contribution": "DEV"}[kind]
     duplicate = trusted_label(issue, events, "bounty: duplicate", maintainers)
     claim, payload = approved_claim(comments, maintainers, issue["user"]["id"], security, notes)
     uid = claim["user"]["id"]
-    require(all(b["claim_url"] != claim["html_url"] for b in data["bounties"].values()),
-            "claim comment already recorded for another source")
     require(uid not in config["team_ids"], "team members cannot earn")
     require(trusted_label(issue, events, "bounty: approved", maintainers) or duplicate,
             "maintainer acceptance label missing")
@@ -192,6 +190,7 @@ def propose_item(api, repo, issue, comments, events, data, config, notes=None):
         require(issue["state"] == "closed", "bug or posted task must be closed as accepted")
         accepted_at = issue.get("closed_at")
     advisory = None
+    rate_at = issue.get("created_at")
     if security:
         require(isinstance(payload["advisory"], str), "public advisory id required")
         require(re.fullmatch(r"GHSA-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}", payload["advisory"]), "invalid advisory id")
@@ -199,9 +198,17 @@ def propose_item(api, repo, issue, comments, events, data, config, notes=None):
         require(public.get("state") == "published" and public.get("published_at"), "advisory is not published")
         require(public.get("severity") == rating, "public advisory and label severity disagree")
         require(trusted_label(issue, events, "bounty: private report confirmed", maintainers), "private-first confirmation missing")
+        # The public tracking issue can be opened long after private intake.
+        rate_at = public.get("created_at")
         advisory = {"url": public["html_url"], "published_at": public["published_at"], "private_report_confirmed": True}
     else:
         require(payload["advisory"] is None, "nonsecurity claim cannot name an advisory")
+        require(accepted_at, "missing merge or closure time")
+    require(rate_at, "missing report or pull request arrival time")
+    completed_at = [t for t in (accepted_at, advisory and advisory["published_at"]) if t]
+    require(instant(rate_at) <= min(map(instant, completed_at)), "arrival postdates acceptance")
+    # The claim and verified completion set recognition and cap priority, never the rate.
+    when = max(claim["updated_at"], *completed_at)
     if rating == "posted":
         offers = [c for c in comments if c["user"]["id"] in maintainers
                   and re.fullmatch(r"/bounty offer [1-9][0-9]*", c.get("body", "").strip())
@@ -209,30 +216,45 @@ def propose_item(api, repo, issue, comments, events, data, config, notes=None):
         require(len(offers) == 1, "posted task requires one unedited prior maintainer offer")
         amount = int(offers[0]["body"].strip().split()[-1]) * ROOT
         require(amount <= 12500 * ROOT, "posted amount exceeds cap")
-    # Recognition follows verified acceptance: a claim posted before the merge, close or
-    # publication is dated at that later moment, which also decides its budget year and rate.
-    when = max(x for x in (claim["updated_at"], accepted_at, advisory["published_at"] if advisory else None) if x)
-    if rating != "posted":
-        amount = rates_at(when)[rating] * ROOT
-    key = next_id(data, program)
+    else:
+        amount = rates_at(rate_at)[rating] * ROOT
     duplicate_of = None
     if duplicate:
         links = [c["body"].strip().split()[-1] for c in comments if c["user"]["id"] in maintainers
                  and re.fullmatch(r"/bounty duplicate https://github.com/iceroot-network/[^\s]+", c.get("body", "").strip())]
         require(len(links) == 1, "duplicate needs a maintainer reference")
         duplicate_of = links[0]
-    record = {"schema_version": 1, "example": False, "id": key, "recorded_at": when,
-              "entry": key if amount and not duplicate else None, "source": source, "github_user_id": uid,
-              "kind": kind, "rating": rating, "amount": str(amount),
-              "status": "duplicate" if duplicate else "rejected" if rating == "none" else "accepted", "claim_url": claim["html_url"],
-              "rating_evidence": source, "related_party": payload["related_party"],
-              "relationship": payload["relationship"], "duplicate_of": duplicate_of, "advisory": advisory}
+    return {"schema_version": 1, "example": False, "recorded_at": when, "rate_basis_at": rate_at,
+            "source": source, "github_user_id": uid, "kind": kind, "rating": rating, "amount": str(amount),
+            "status": "duplicate" if duplicate else "rejected" if rating == "none" else "accepted",
+            "claim_url": claim["html_url"], "rating_evidence": source, "related_party": payload["related_party"],
+            "relationship": payload["relationship"], "duplicate_of": duplicate_of, "advisory": advisory}
+
+
+def propose_item(api, repo, issue, comments, events, data, config, notes=None):
+    """Review and reserve one item outside a batch scan."""
+    record = review_item(api, repo, issue, comments, events, data, config, notes)
+    if record:
+        reserve_item(record, repo, issue["number"], data, config, notes)
+
+
+def reserve_item(record, repo, number, data, config, notes):
+    source, kind, when = record["source"], record["kind"], record["recorded_at"]
+    if any(b["source"] == source for b in data["bounties"].values()):
+        return
+    require(all(b["claim_url"] != record["claim_url"] for b in data["bounties"].values()),
+            "claim comment already recorded for another source")
+    program = {"security": "SEC", "bug": "BUG", "contribution": "DEV"}[kind]
+    key = next_id(data, program)
+    payable = int(record["amount"]) and record["status"] == "accepted"
+    record = dict(record, id=key, entry=key if payable else None)
     data["bounties"][key] = record
     if record["entry"]:
+        advisory = record["advisory"]
         entry = {"schema_version": 1, "example": False, "id": key, "program": program,
-                 "title": f"Accepted {kind} item {repo}#{issue['number']}", "github_user_id": uid,
-                 "amount": str(amount), "earned_at": when, "budget_period": budget_period(config, instant(when)),
-                 "status": "proposed", "related_party": payload["related_party"], "relationship": payload["relationship"],
+                 "title": f"Accepted {kind} item {repo}#{number}", "github_user_id": record["github_user_id"],
+                 "amount": record["amount"], "earned_at": when, "budget_period": budget_period(config, instant(when)),
+                 "status": "proposed", "related_party": record["related_party"], "relationship": record["relationship"],
                  "evidence": [source] + ([advisory["url"]] if advisory else []), "binding": None,
                  "payment": None, "fingerprint": None, "memo": None, "approval": None, "receipt": None}
         # Queue instead of reserving a yearly cap when the program no longer takes new rewards, or when
@@ -308,7 +330,7 @@ def collect_links(comments, data, notes=None, *, config=None, schema=None):
 
 
 def scan(api, data, config, schemas, notifications=None):
-    notes, link_posts = [], []
+    notes, link_posts, candidates = [], [], []
     for repository in api.pages("/orgs/iceroot-network/repos", type="public"):
         if repository.get("private") is not False or repository.get("archived") or repository.get("fork"):
             continue
@@ -328,23 +350,37 @@ def scan(api, data, config, schemas, notifications=None):
                 continue
             comments = list(api.pages(f"/repos/{repo}/issues/{issue['number']}/comments"))
             events = list(api.pages(f"/repos/{repo}/issues/{issue['number']}/events"))
-            candidate = copy.deepcopy(data)
             found = []
             try:
-                propose_item(api, repo, issue, comments, events, candidate, config, found)
-                for folder in ("entries", "bounties", "bindings"):
-                    for value in candidate[folder].values():
-                        check(value, schemas[folder])
-                validate_data(candidate, config)
+                record = review_item(api, repo, issue, comments, events, data, config, found)
             except (Invalid, KeyError, TypeError, ValueError) as error:
-                notes.extend(f"{issue['html_url']}: {x}" for x in found)
-                notes.append(f"{issue['html_url']}: {error}")
+                found.append(str(error))
                 continue
-            notes.extend(f"{issue['html_url']}: {x}" for x in found)
-            data.clear()
-            data.update(candidate)
-            # An existing source can acquire a new link without proposing another reward.
-            link_posts.extend(c for c in comments if (c.get("body") or "").lstrip().startswith("/bounty link"))
+            finally:
+                notes.extend(f"{issue['html_url']}: {x}" for x in found)
+            links = [c for c in comments if (c.get("body") or "").lstrip().startswith("/bounty link")]
+            if record is None:
+                # A previously recorded source can still acquire a new account link.
+                link_posts.extend(links)
+            else:
+                candidates.append((record, repo, issue["number"], links))
+
+    # Apply shared caps across the whole scan, independent of repository and issue order.
+    candidates.sort(key=lambda item: (item[0]["recorded_at"], item[0]["source"]))
+    for record, repo, number, links in candidates:
+        candidate = copy.deepcopy(data)
+        try:
+            reserve_item(record, repo, number, candidate, config, notes)
+            for folder in ("entries", "bounties", "bindings"):
+                for value in candidate[folder].values():
+                    check(value, schemas[folder])
+            validate_data(candidate, config)
+        except (Invalid, KeyError, TypeError, ValueError) as error:
+            notes.append(f"{record['source']}: {error}")
+            continue
+        data.clear()
+        data.update(candidate)
+        link_posts.extend(links)
     if link_posts:
         collect_links(link_posts, data, notes, config=config, schema=schemas["bindings"])
     return notes

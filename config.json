@@ -4,8 +4,8 @@
   "repository": "iceroot-network/programs",
   "mainnet_at": null,
   "binding_deadline": null,
-  "maintainer_ids": [],
-  "team_ids": [],
+  "maintainer_ids": [37852059, 195899228],
+  "team_ids": [37852059, 195899228],
   "pools": [
     {
       "id": "security",
