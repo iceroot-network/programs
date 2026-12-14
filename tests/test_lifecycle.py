@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bot
 from bot import GitHub, Upstream, clear_previous_output, notify_sources, prepare_statement, propose_item, record_notifications, scan
 from prepare import export_statement, genesis_manifest
-from schema import Invalid, load
+from schema import Invalid, check, load
 from validate import ROOT, RATES, fingerprint, history, manifest_hash, memo, validate, validate_data
 
 REPO = Path(__file__).resolve().parents[1]
@@ -38,6 +38,7 @@ def item(number, claimed, user=123):
     """A pull request, its claim, the maintainer approval and the trusted labels."""
     url = f"https://github.com/iceroot-network/example/pull/{number}"
     issue = {"id": number, "number": number, "html_url": url, "user": {"id": user}, "state": "closed",
+             "created_at": claimed,
              "pull_request": {}, "labels": [{"name": "bounty: tier 3"}, {"name": "bounty: approved"}]}
     events = [{"id": number * 10 + i, "event": "labeled", "actor": {"id": 42}, "label": label,
                "created_at": claimed} for i, label in enumerate(issue["labels"])]
@@ -143,6 +144,115 @@ class Outage(Base):
 
 
 class Programs(Base):
+    def test_configured_maintainers_can_review_but_cannot_earn(self):
+        data, config = validate(REPO)
+        self.assertTrue(config["maintainer_ids"])
+        for reviewer in config["maintainer_ids"]:
+            self.assertIn(reviewer, config["team_ids"])
+            for user in (123, reviewer):
+                issue, comments, events = item(1, "2026-08-01T00:00:00Z", user)
+                comments[1]["user"]["id"] = reviewer
+                for event in events:
+                    event["actor"]["id"] = reviewer
+                snapshot = copy.deepcopy(data)
+                args = (Source(), "iceroot-network/example", issue, comments, events, snapshot, config)
+                if user == reviewer:
+                    with self.assertRaisesRegex(Invalid, "team members cannot earn"):
+                        propose_item(*args)
+                else:
+                    propose_item(*args)
+                    self.assertEqual(snapshot["entries"]["DEV-0001"]["github_user_id"], user)
+
+    def test_arrival_rate_survives_late_closure_claim_and_edit(self):
+        before, boundary, after = "2030-03-31T23:59:59Z", "2030-04-01T00:00:00Z", "2030-04-02T00:00:00Z"
+        for new_rate in (100, 400):
+            schedule = [("1970-01-01T00:00:00Z", RATES), (boundary, {**RATES, "bug": new_rate})]
+            for arrived, closed, claimed, edited in ((before, before, before, after), (before, before, after, after),
+                                                     (before, boundary, after, after), (boundary, boundary, after, after)):
+                with self.subTest(rate=new_rate, arrival=arrived, closed=closed, claimed=claimed), \
+                        patch("validate.RATE_SCHEDULE", schedule):
+                    data = copy.deepcopy(self.data)
+                    issue, comments, events = item(1, claimed)
+                    del issue["pull_request"]
+                    issue.update(created_at=arrived, closed_at=closed, html_url=issue["html_url"].replace("/pull/", "/issues/"))
+                    issue["labels"][0]["name"] = "bounty: confirmed bug"
+                    comments[0]["updated_at"] = comments[1]["created_at"] = edited
+                    propose_item(Source(), "iceroot-network/example", issue, comments, events, data, self.config)
+                    bounty, entry = data["bounties"]["BUG-0001"], data["entries"]["BUG-0001"]
+                    self.assertEqual((bounty["rate_basis_at"], bounty["recorded_at"]), (arrived, edited))
+                    self.assertEqual(entry["amount"], str((250 if arrived < boundary else new_rate) * ROOT))
+                    validate_data(data, self.config)
+                    if arrived < boundary:
+                        entry["amount"] = bounty["amount"] = str(new_rate * ROOT)
+                        with self.assertRaisesRegex(Invalid, "table at arrival"):
+                            validate_data(data, self.config)
+
+    def test_submission_before_merge_and_rate_boundary(self):
+        issue, comments, events = item(1, "2026-09-02T00:00:00Z")
+        issue["created_at"] = "2026-08-31T23:59:59Z"
+        schedule = [("1970-01-01T00:00:00Z", RATES), ("2026-09-01T00:00:00Z", {**RATES, "tier-3": 300})]
+        with patch("validate.RATE_SCHEDULE", schedule):
+            propose_item(Source("2026-09-01T00:00:00Z"), "iceroot-network/example", issue, comments, events,
+                         self.data, self.config)
+            self.assertEqual(self.data["entries"]["DEV-0001"]["amount"], str(250 * ROOT))
+            validate_data(self.data, self.config)
+
+    def test_rate_basis_is_required_chronological_and_preserved(self):
+        self.propose(1, "2026-08-01T00:00:00Z")
+        bounty = self.data["bounties"]["DEV-0001"]
+        original = json.dumps(bounty)
+        schema = load(REPO / "schemas/bounty.schema.json")
+        del bounty["rate_basis_at"]
+        with self.assertRaisesRegex(Invalid, "missing required"):
+            check(bounty, schema)
+        bounty["rate_basis_at"] = "2026-08-01"
+        with self.assertRaisesRegex(Invalid, "UTC seconds"):
+            check(bounty, schema)
+        bounty["rate_basis_at"] = "2026-08-03T00:00:00Z"
+        with self.assertRaisesRegex(Invalid, "postdates recording"):
+            validate_data(self.data, self.config)
+        bounty["rate_basis_at"] = "2026-07-30T00:00:00Z"
+        with patch("validate.subprocess.check_output", side_effect=["bounties/DEV-0001.json\n", original]), \
+                self.assertRaisesRegex(Invalid, "rate basis changed"):
+            history(REPO, "a" * 40, self.data)
+
+    def test_last_slot_follows_verified_acceptance_then_url_on_every_scan(self):
+        schemas = {folder: load(REPO / "schemas" / f"{kind}.schema.json")
+                   for folder, kind in (("entries", "entry"), ("bounties", "bounty"), ("bindings", "binding"))}
+        self.config["pools"][1]["bounty_yearly_cap"] = str(250 * ROOT)
+        early, late = "2026-08-02T22:20:00Z", "2026-08-02T22:40:00Z"
+
+        class Listing:
+            def pages(self, path, **query):
+                if path == "/orgs/iceroot-network/repos":
+                    return [{"full_name": "iceroot-network/example", "private": False}]
+                if path.endswith("/issues"):
+                    return [items[n][0] for n in order]
+                return items[int(path.split("/")[-2])][1 if path.endswith("/comments") else 2]
+
+        for first, second, winner in ((late, early, 2), (early, late, 1), (early, early, 1)):
+            items = {}
+            for n, closed in ((1, first), (2, second)):
+                issue, comments, events = item(n, closed)
+                del issue["pull_request"]
+                issue.update(created_at=f"2026-08-01T0{n}:00:00Z", closed_at=closed,
+                             html_url=issue["html_url"].replace("/pull/", "/issues/"))
+                issue["labels"][0]["name"] = "bounty: posted"
+                comments.append({"user": {"id": 42}, "body": "/bounty offer 250",
+                                 "created_at": issue["created_at"], "updated_at": issue["created_at"]})
+                items[n] = issue, comments, events
+            for order in ((1, 2), (2, 1)):
+                with self.subTest(first=first, second=second, order=order):
+                    data = copy.deepcopy(self.data)
+                    self.assertEqual(scan(Listing(), data, self.config, schemas), [])
+                    self.assertEqual(data["bounties"]["DEV-0001"]["source"], items[winner][0]["html_url"])
+                    self.assertEqual([(e["status"], e["budget_period"]) for e in data["entries"].values()],
+                                     [("proposed", "pre-mainnet"), ("queued", None)])
+                    snapshot = copy.deepcopy(data)
+                    self.assertEqual(scan(Listing(), data, self.config, schemas), [])
+                    self.assertEqual(data, snapshot)
+                    validate_data(data, self.config)
+
     def test_paused_or_closed_program_queues_new_rewards_without_a_cap(self):
         for status in ("paused", "closed"):
             with self.subTest(status=status):

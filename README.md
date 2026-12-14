@@ -51,7 +51,7 @@ The team account and the Development and Ecosystem funds show balances and trans
 
 Security reports and confirmed bugs draw from the **Security and bug bounty pool**; accepted code, documentation, and tests draw from the **Developer ecosystem pool**. Maintainers determine severity, tier, acceptance, and duplicates.
 
-The schedule below is **provisional** in ROOT and will be finalized once ROOT has an on-chain value. It is reviewed quarterly; reviews never reduce an earned reward, and the table active when a report or contribution arrives applies.
+The schedule below is **provisional** in ROOT. Maintainers review it quarterly and will finalize it once ROOT has an on-chain value. A review never reduces an earned reward. The rate is the one in effect when your report or pull request first arrives, using the earliest verified submission time in UTC. For security reports, that means the original private submission. A later close, merge, advisory publication, claim or claim edit cannot raise or lower that rate. Posted tasks keep their announced offer.
 
 ### Security & Bug Rewards (`SEC` / `BUG`)
 
@@ -74,13 +74,21 @@ The schedule below is **provisional** in ROOT and will be finalized once ROOT ha
 | 📌 **Posted bounty** | `Up to 12,500` | Scoped tasks whose ROOT amount is stated before work starts |
 | **Yearly cap (`DEV`)** | `375,000` | One pre-mainnet cap; yearly periods start at mainnet genesis |
 
-Typos, link fixes, formatting, routine dependency updates, and generated files receive credit only. There are no rankings or monthly bonuses. Rewards exceeding a period's remaining cap queue at full amount for the next period ahead of newer rewards and still count against total program and pool allocations. While an older reward of the same pool is queued, newer rewards queue behind it, so a rollover never lets a newer claim take capacity that belongs to an older one; reviewers promote the queue oldest first. New rewards in a paused or closed program also queue for review and reserve no yearly cap. A reward is dated at its verified acceptance (merge, close or advisory publication), not at an earlier claim, and is checked against the table in force then. External audits, security research, and grants use separate programs and budgets.
+Typos, link fixes, formatting, routine dependency updates, and generated files receive credit only. There are no rankings or monthly bonuses. External audits, security research, and grants use separate programs and budgets.
+
+**Cap priority.** Within each pool, new proposals in the same scan take the remaining cap in order of verified acceptance time, with ties broken by item URL in ascending order. The collector uses the later of the last claim update and the applicable merge, closure or advisory publication for this time and the budget period.
+
+Rewards that exceed the remaining cap queue in full for the next period. They count against the total program and pool allocations. Reviewers carry older queued rewards forward first, ahead of newer work in the same pool. New rewards in paused or closed programs also queue for review without reserving yearly capacity.
 
 ---
 
 ## How to Participate
 
-1. **Report or contribute** — Report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/iceroot-network/.github/security/advisories/new). Submit ordinary bugs as public issues. For code and documentation, sign the [Contributor License Agreement](https://github.com/iceroot-network/.github/blob/prod/CLA.md) on your first pull request. See the [bounty rules](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md#bounties).
+Outside pull requests are welcome against `dev`. Sign the [Contributor License Agreement](https://github.com/iceroot-network/.github/blob/prod/CLA.md) once before your first merge using the [signing instructions](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md#contributor-license-agreement). You can submit a report before signing, but you cannot earn a bounty until you sign.
+
+The **Bounty records** workflow is currently disabled. Claims and account links are not collected automatically.
+
+1. **Report or contribute** — Report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/iceroot-network/.github/security/advisories/new). Submit ordinary bugs as public issues. Send code, tests and documentation by pull request. See the [bounty rules](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md#bounties).
 2. **Claim after acceptance** — Provide a working reproduction or complete the contribution. Once accepted, post the [claim comment](BOT.md#claim-comments) from your GitHub account disclosing any team or related-party relationship. Earnings bind to your immutable numeric GitHub account ID.
 3. **Link your testnet account** — Post a [signed account link](bindings/README.md). New or changed GitHub-to-testnet links take effect after **7 days** (keep historical link records). Maintainers verify the post author, exact message, signature, and derived account.
 4. **Bind your mainnet address** — From the linked testnet account, send a participation binding transaction with memo `iceroot:bind:v1 <mainnet address>` before the announced deadline (not published yet; testnet balances never carry over).
@@ -113,7 +121,7 @@ After mainnet, approved rewards are paid manually once per month from each pool'
 
 - **In scope:** Public `iceroot-network` repositories delivering IceRoot software, tools, or documentation join once public (default branch and latest release). `solar-core-ref` is excluded unless the same flaw affects IceRoot. Third-party dependency bugs qualify only when exploitable through IceRoot's usage (report upstream first).
 - **Out of scope:** Third-party forks, limits documented in the whitepaper, scanner output without a reproduction, social engineering, physical attacks, volumetric DoS, and attacks requiring a stolen key, compromised machine, or malicious browser extension.
-- **Eligibility:** Anyone with a GitHub account may earn except the team (people paid for IceRoot work, pool/fund key holders, bounty raters, and contracted work already compensated under contract). Validators and related parties (people or projects related to the IceRoot team, including Monolythium and LYTH) earn at standard rates; related-party claims must disclose the relationship and are marked `related-party` in the record (holding LYTH or running an independent validator alone does not make someone a related party).
+- **Eligibility.** You need a GitHub account and a signed CLA. People paid for IceRoot work, pool or fund key holders and bounty raters cannot earn bounties. Work already paid for under contract is ineligible. Validators and related parties earn at standard rates. People or projects related to the IceRoot team, including Monolythium and LYTH, must disclose the relationship for the `related-party` record. Holding LYTH or running an independent validator alone does not make someone a related party.
 - **Duplicates & reviews:** Only the first complete, reproducible report of a root cause earns a reward (reporting a flaw and writing its fix counts as one root cause; split PRs count as one contribution). Repeated reports without a working reproduction may lead to exclusion. Maintainers explain ratings and allow one second-review request. A bounty is counted per eligible contribution, with its own entry id, not per person: one contributor can be rewarded for several distinct contributions to the same program, and duplicates of one root cause earn once. Paid contributions carry a `bounty: paid` label on their GitHub issue or pull request, with a comment linking to the record.
 
 </details>
@@ -141,7 +149,7 @@ python3 -m unittest discover -s tests -v
 python3 scripts/bot.py --offline --month 2026-08 --output bot-output
 ```
 
-Pull requests and pushes execute these checks automatically via [validate.yml](.github/workflows/validate.yml). Hourly and manual bot runs inspect public GitHub activity; monthly runs prepare statements (writing downloadable review artifacts when `PROGRAMS_BOT_TOKEN` is unset, or proposing pull requests when configured). See [BOT.md](BOT.md) for setup, labels, commands, permissions, and remaining SDK/wallet integrations.
+Pull requests and pushes run record validation and tests via [validate.yml](.github/workflows/validate.yml). The separate [Bounty records workflow](.github/workflows/bounty-bot.yml) is disabled. See [BOT.md](BOT.md) for the collector's schedule, labels, commands, permissions and review steps.
 
 </details>
 
