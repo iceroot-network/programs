@@ -77,15 +77,23 @@ def trusted_label(issue, events, label, maintainers):
                 and changes[-1].get("actor", {}).get("id") in maintainers)
 
 
+# A claim or link payload is a flat object. The largest legitimate one is a link with every field at its
+# schema maximum: message 2,000, public key 8,192 and signature 16,384 characters, about 27 KB, plus
+# JSON escaping. Anything longer than this is not a command and is never handed to the parser.
+MAX_COMMAND_CHARS = 40 * 1024
+
+
 def command(comment, prefix):
-    body = comment.get("body", "").strip()
+    body = (comment.get("body") or "").strip()
     # The command line may end in LF or CRLF; the JSON after it is passed on untouched.
     match = re.match(re.escape(prefix) + r"\r?\n", body)
     if match is None:
         return None
+    require(len(body) - match.end() <= MAX_COMMAND_CHARS, f"command in comment {comment['id']} is too large")
     try:
         result = json.loads(body[match.end():])
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
+        # Deeply nested input exhausts the parser's stack instead of failing as a syntax error.
         raise Invalid(f"invalid command JSON in comment {comment['id']}") from None
     require(isinstance(result, dict), "command must contain a JSON object")
     return result
