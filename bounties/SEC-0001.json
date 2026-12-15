@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "example": false,
+  "recorded_at": "2026-12-15T06:42:51Z",
+  "rate_basis_at": "2026-12-14T17:58:23Z",
+  "source": "https://github.com/iceroot-network/programs/issues/39",
+  "github_user_id": 71429283,
+  "kind": "security",
+  "rating": "low",
+  "amount": "500000000000000000000",
+  "status": "accepted",
+  "claim_url": "https://github.com/iceroot-network/programs/issues/39#issuecomment-7726234433",
+  "rating_evidence": "https://github.com/iceroot-network/programs/issues/39",
+  "related_party": false,
+  "relationship": null,
+  "duplicate_of": null,
+  "advisory": {
+    "url": "https://github.com/iceroot-network/programs/security/advisories/GHSA-fxjm-3mp4-vhw6",
+    "published_at": "2026-12-15T06:30:39Z",
+    "private_report_confirmed": true
+  },
+  "id": "SEC-0001",
+  "entry": "SEC-0001"
+}

@@ -17,6 +17,7 @@ import bot
 from bot import GitHub, Upstream, clear_previous_output, notify_sources, prepare_statement, propose_item, record_notifications, scan
 from prepare import export_statement, genesis_manifest
 from schema import Invalid, check, instant, load
+from support import blank_live
 from validate import ROOT, RATES, fingerprint, history, manifest_hash, memo, validate, validate_data
 
 REPO = Path(__file__).resolve().parents[1]
@@ -53,7 +54,7 @@ def item(number, claimed, user=123, *, body=CLAIM, edited=None):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.data, self.config = validate(REPO)
+        self.data, self.config = blank_live(REPO)
         self.config["maintainer_ids"] = [42]
 
     def propose(self, number, claimed, merged="2026-08-02T00:00:00Z", notes=None):
@@ -145,7 +146,7 @@ class Outage(Base):
 
 class Programs(Base):
     def test_configured_maintainers_can_review_but_cannot_earn(self):
-        data, config = validate(REPO)
+        data, config = blank_live(REPO)
         self.assertTrue(config["maintainer_ids"])
         for reviewer in config["maintainer_ids"]:
             self.assertIn(reviewer, config["team_ids"])
@@ -255,7 +256,7 @@ class Programs(Base):
     def test_paused_or_closed_program_queues_new_rewards_without_a_cap(self):
         for status in ("paused", "closed"):
             with self.subTest(status=status):
-                self.data, self.config = validate(REPO)
+                self.data, self.config = blank_live(REPO)
                 self.config["maintainer_ids"] = [42]
                 self.data["programs"]["DEV"]["status"] = status
                 notes = []
@@ -399,7 +400,7 @@ class Genesis(unittest.TestCase):
         self.assertEqual(([c["entry"] for c in manifest["credits"]], deferred), (["DEV-0002"], ["DEV-0004"]))
 
     def test_empty_manifest_cannot_be_frozen_before_dates_are_published(self):
-        data, config = validate(REPO)
+        data, config = blank_live(REPO)
         manifest = {"schema_version": 1, "example": False, "id": "GENESIS-MAINNET", "status": "frozen",
                     "cutoff": "2030-02-20T00:00:00Z", "credits": [], "sha256": ""}
         manifest["sha256"] = manifest_hash(manifest)

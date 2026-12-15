@@ -12,6 +12,7 @@ from schema import Invalid, check, instant, load
 from validate import (ROOT, address, binding_at, budget_period, fingerprint, history,
                       manifest_hash, memo, validate, validate_data)
 from prepare import export_statement, genesis_manifest
+from support import blank_live
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -29,7 +30,8 @@ class Records(unittest.TestCase):
     def test_live_and_example_datasets(self):
         data, config = validate(REPO)
         self.assertEqual(len(data["programs"]), 3)
-        self.assertEqual(len(data["entries"]), 0)
+        self.assertEqual(sorted(data["entries"]), sorted(data["bounties"]))
+        self.assertTrue(all(not e["example"] for e in data["entries"].values()))
         self.assertTrue(all(p["address"] is None for p in config["pools"]))
 
     def test_fixed_fingerprint_vector(self):
@@ -94,7 +96,7 @@ class Records(unittest.TestCase):
         self.invalid("pool allocation exceeded")
 
     def test_shared_pool_cap_cannot_be_split_between_programs(self):
-        data, config = validate(REPO)
+        data, config = blank_live(REPO)
         config["pools"][0]["bounty_yearly_cap"] = str(600 * ROOT)
         for code in ("SEC", "BUG"):
             data["programs"][code]["bounty"] = True
