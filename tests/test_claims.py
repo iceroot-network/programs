@@ -14,6 +14,7 @@ from unittest.mock import patch
 from test_lifecycle import REPO, Source, item
 from bot import main, notify_sources, prepare_statement, record_notifications, scan
 from schema import Invalid, load
+from support import blank_live
 from validate import history, validate, validate_data
 
 LINK = load(REPO / "bindings/examples/LINK-9999999998-0001.json")
@@ -45,7 +46,7 @@ class CollectedClaims(unittest.TestCase):
     def setUp(self):
         self.schemas = {folder: load(REPO / "schemas" / f"{kind}.schema.json")
                         for folder, kind in (("entries", "entry"), ("bounties", "bounty"), ("bindings", "binding"))}
-        self.data, self.config = validate(REPO)
+        self.data, self.config = blank_live(REPO)
         self.config["maintainer_ids"] = [42]
 
     def test_issue_order_and_preexisting_claims(self):

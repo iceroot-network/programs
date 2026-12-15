@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "example": false,
+  "id": "SEC-0001",
+  "program": "SEC",
+  "title": "Accepted security item iceroot-network/programs#39",
+  "github_user_id": 71429283,
+  "amount": "500000000000000000000",
+  "earned_at": "2026-12-15T06:42:51Z",
+  "budget_period": "pre-mainnet",
+  "status": "proposed",
+  "related_party": false,
+  "relationship": null,
+  "evidence": [
+    "https://github.com/iceroot-network/programs/issues/39",
+    "https://github.com/iceroot-network/programs/security/advisories/GHSA-fxjm-3mp4-vhw6"
+  ],
+  "binding": null,
+  "payment": null,
+  "fingerprint": null,
+  "memo": null,
+  "approval": null,
+  "receipt": null
+}

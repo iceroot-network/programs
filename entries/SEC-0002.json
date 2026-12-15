@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "example": false,
+  "id": "SEC-0002",
+  "program": "SEC",
+  "title": "Accepted security item iceroot-network/programs#40",
+  "github_user_id": 71429283,
+  "amount": "500000000000000000000",
+  "earned_at": "2026-12-15T06:43:12Z",
+  "budget_period": "pre-mainnet",
+  "status": "proposed",
+  "related_party": false,
+  "relationship": null,
+  "evidence": [
+    "https://github.com/iceroot-network/programs/issues/40",
+    "https://github.com/iceroot-network/programs/security/advisories/GHSA-rc57-h2j7-f2rx"
+  ],
+  "binding": null,
+  "payment": null,
+  "fingerprint": null,
+  "memo": null,
+  "approval": null,
+  "receipt": null
+}

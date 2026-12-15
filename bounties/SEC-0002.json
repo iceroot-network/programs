@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "example": false,
+  "recorded_at": "2026-12-15T06:43:12Z",
+  "rate_basis_at": "2026-12-15T06:22:04Z",
+  "source": "https://github.com/iceroot-network/programs/issues/40",
+  "github_user_id": 71429283,
+  "kind": "security",
+  "rating": "low",
+  "amount": "500000000000000000000",
+  "status": "accepted",
+  "claim_url": "https://github.com/iceroot-network/programs/issues/40#issuecomment-7726241455",
+  "rating_evidence": "https://github.com/iceroot-network/programs/issues/40",
+  "related_party": false,
+  "relationship": null,
+  "duplicate_of": null,
+  "advisory": {
+    "url": "https://github.com/iceroot-network/programs/security/advisories/GHSA-rc57-h2j7-f2rx",
+    "published_at": "2026-12-15T06:30:40Z",
+    "private_report_confirmed": true
+  },
+  "id": "SEC-0002",
+  "entry": "SEC-0002"
+}
