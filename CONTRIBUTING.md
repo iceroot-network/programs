@@ -32,4 +32,4 @@ The [rate](BOT.md#rates-and-cap-priority) follows the earliest verified UTC arri
 
 For a monthly run, review and merge the proposed statement, then record its approval and export the unsigned instructions. Check addresses, network, fees, current balance, finality and memo in the signing tool. Record the final transaction receipt afterward. Paid contributions get a `bounty: paid` label and a record link on their GitHub issue or pull request (the bot adds them with `--notify`).
 
-Repository settings should require reviewed pull requests and the `validate` check on the default branch. Workflow files alone do not enforce branch protection. Changes to workflows, schemas, scripts, maintainer ids, pool accounts, caps and verification evidence need particular care during review.
+The default branch requires a pull request and a passing `validate` check. The maintainer reviews the diff and merges the pull request. That merge and the passing check on the final commit record the decision. No separate approval is required. Changes to workflows, schemas, scripts, maintainer ids, pool accounts, caps and verification evidence need particular care during review.
