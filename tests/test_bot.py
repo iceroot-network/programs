@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from bot import (GitHub, approval_command, collect_links, notify_sources, prepare_statement, propose_item, publish,
                  scan, trusted_label)
 from schema import Invalid, load
+from support import blank_live
 from validate import RATE_SCHEDULE, RATES, ROOT, validate, validate_data
 
 REPO = Path(__file__).resolve().parents[1]
@@ -34,7 +35,7 @@ class PublicAPI:
 
 class Bot(unittest.TestCase):
     def setUp(self):
-        self.data, self.config = validate(REPO)
+        self.data, self.config = blank_live(REPO)
         self.config["maintainer_ids"] = [42]
         self.issue = {"id": 77, "number": 1, "html_url": "https://github.com/iceroot-network/example/pull/1",
                       "created_at": "2026-08-01T00:00:00Z",

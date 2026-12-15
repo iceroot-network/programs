@@ -15,6 +15,7 @@ from schema import Invalid, load
 from test_claims import Issues, link, USER
 from test_lifecycle import REPO, item
 from validate import validate
+from support import blank_live
 
 PREFIXES = ("/bounty claim", "/bounty link")
 
@@ -79,7 +80,7 @@ class Participants(unittest.TestCase):
     def setUp(self):
         self.schemas = {folder: load(REPO / "schemas" / f"{kind}.schema.json")
                         for folder, kind in (("entries", "entry"), ("bounties", "bounty"), ("bindings", "binding"))}
-        self.data, self.config = validate(REPO)
+        self.data, self.config = blank_live(REPO)
         self.config["maintainer_ids"] = [42]
 
     def test_hostile_claim_does_not_block_the_approved_claim(self):
