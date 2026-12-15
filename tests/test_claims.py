@@ -151,7 +151,7 @@ class CollectedClaims(unittest.TestCase):
         claim.update(body=template("BOT.md", "/bounty claim"), id=9, updated_at="2030-01-01T00:01:00Z",
                      html_url=issue["html_url"] + "#issuecomment-9")
         approval["body"] = template("BOT.md", "/bounty approve").replace(
-            "<numeric GitHub user id>", str(USER)).replace("<claim comment id>", "9")
+            "<uid>", str(USER)).replace("<comment_id>", "9").replace("<digest>", "bf0eb7cff980e619")
         message = template("bindings/README.md", "IceRoot GitHub link v1")
         self.assertEqual(message.replace("<numeric id>", str(USER)).replace(
             "<testnet address>", LINK["testnet_address"]).replace("<YYYY-MM-DDTHH:MM:SSZ>", LINK["signed_at"]),

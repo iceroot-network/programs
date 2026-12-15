@@ -26,7 +26,11 @@ python3 -m unittest discover -s tests -v
 
 For a change to existing history, also run `python3 scripts/validate.py --base <full-base-commit-hash>`. CI runs this comparison on pull requests and pushes where a prior commit exists.
 
-Maintainers check the CLA, ratings, the first complete report, duplicates and root causes, claim authorship, team exclusion, related-party disclosures, signed links and chain evidence. They review pool and program budgets together. New bot records are proposals. Once the listing merges, record its approval URL and UTC merge time. Approving an entry does not sign a payment. Two pool keys must approve each payment separately in the wallet.
+Maintainers check the CLA, ratings, the first complete report, duplicates and root causes, claim authorship, team exclusion, related-party disclosures, signed links and chain evidence. They review pool and program budgets together.
+
+To confirm a claim, [review the current text and calculate its digest](BOT.md#claim-comments). Post `/bounty approve <uid> <comment_id> <digest>` in a new comment at least one second after the last claim update. Re-approve pending claims after edits or if the earlier approval omitted the digest.
+
+New bot records are proposals. Once the listing merges, record its approval URL and UTC merge time. Approving an entry does not sign a payment. Two pool keys must approve each payment separately in the wallet.
 
 The [rate](BOT.md#rates-and-cap-priority) follows the earliest verified UTC arrival of the report or pull request, including the original private report for security issues. Later acceptance and claim edits leave the rate unchanged. Posted tasks keep the announced offer. In one scan, verified acceptance time determines priority under the cap, with ties broken by item URL in ascending order. Older queued rewards go first at rollover. The **Bounty records** workflow is currently disabled.
 
