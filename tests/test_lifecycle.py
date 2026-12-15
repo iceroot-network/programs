@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -15,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bot
 from bot import GitHub, Upstream, clear_previous_output, notify_sources, prepare_statement, propose_item, record_notifications, scan
 from prepare import export_statement, genesis_manifest
-from schema import Invalid, check, load
+from schema import Invalid, check, instant, load
 from validate import ROOT, RATES, fingerprint, history, manifest_hash, memo, validate, validate_data
 
 REPO = Path(__file__).resolve().parents[1]
@@ -34,7 +35,7 @@ class Source:
         raise AssertionError(path)
 
 
-def item(number, claimed, user=123):
+def item(number, claimed, user=123, *, body=CLAIM, edited=None):
     """A pull request, its claim, the maintainer approval and the trusted labels."""
     url = f"https://github.com/iceroot-network/example/pull/{number}"
     issue = {"id": number, "number": number, "html_url": url, "user": {"id": user}, "state": "closed",
@@ -43,9 +44,10 @@ def item(number, claimed, user=123):
     events = [{"id": number * 10 + i, "event": "labeled", "actor": {"id": 42}, "label": label,
                "created_at": claimed} for i, label in enumerate(issue["labels"])]
     claim = {"id": number * 100, "user": {"id": user}, "html_url": url + "#issuecomment-1", "created_at": claimed,
-             "updated_at": claimed, "body": CLAIM}
-    approval = {"id": number * 100 + 1, "user": {"id": 42}, "created_at": claimed, "updated_at": claimed,
-                "body": f"/bounty approve {user} {claim['id']}"}
+             "updated_at": edited or claimed, "body": body}
+    approved = (instant(claim["updated_at"]) + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    approval = {"id": number * 100 + 1, "user": {"id": 42}, "created_at": approved, "updated_at": approved,
+                "body": bot.approval_command(claim)}
     return issue, [claim, approval], events
 
 
@@ -73,14 +75,12 @@ class Claims(Base):
         validate_data(self.data, self.config)
 
     def test_invalid_declaration_of_the_approved_claim_still_stops_it(self):
-        issue, comments, events = item(1, "2026-08-01T00:00:00Z")
-        comments[0]["body"] = '/bounty claim\n{"related_party":false}'
+        issue, comments, events = item(1, "2026-08-01T00:00:00Z", body='/bounty claim\n{"related_party":false}')
         with self.assertRaisesRegex(Invalid, "unknown or missing claim fields"):
             propose_item(Source(), "iceroot-network/example", issue, comments, events, self.data, self.config)
 
     def test_crlf_after_the_command_is_accepted(self):
-        issue, comments, events = item(1, "2026-08-01T00:00:00Z")
-        comments[0]["body"] = comments[0]["body"].replace("/bounty claim\n", "/bounty claim\r\n")
+        issue, comments, events = item(1, "2026-08-01T00:00:00Z", body=CLAIM.replace("\n", "\r\n"))
         propose_item(Source(), "iceroot-network/example", issue, comments, events, self.data, self.config)
         self.assertEqual(self.data["entries"]["DEV-0001"]["status"], "proposed")
 
@@ -172,11 +172,10 @@ class Programs(Base):
                 with self.subTest(rate=new_rate, arrival=arrived, closed=closed, claimed=claimed), \
                         patch("validate.RATE_SCHEDULE", schedule):
                     data = copy.deepcopy(self.data)
-                    issue, comments, events = item(1, claimed)
+                    issue, comments, events = item(1, claimed, edited=edited)
                     del issue["pull_request"]
                     issue.update(created_at=arrived, closed_at=closed, html_url=issue["html_url"].replace("/pull/", "/issues/"))
                     issue["labels"][0]["name"] = "bounty: confirmed bug"
-                    comments[0]["updated_at"] = comments[1]["created_at"] = edited
                     propose_item(Source(), "iceroot-network/example", issue, comments, events, data, self.config)
                     bounty, entry = data["bounties"]["BUG-0001"], data["entries"]["BUG-0001"]
                     self.assertEqual((bounty["rate_basis_at"], bounty["recorded_at"]), (arrived, edited))

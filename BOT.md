@@ -41,10 +41,25 @@ The contributor posts exactly this command followed by one JSON object, without 
 
 Related claimants set `related_party` to `true` and describe the relationship. A published security claim puts its `GHSA-...` id in `advisory`. Do not paste an address into a claim.
 
-A listed maintainer confirms the exact account and comment:
+A listed maintainer reviews the current claim and posts a new comment on the same issue or pull request.
 
 ```text
-/bounty approve <numeric GitHub user id> <claim comment id>
+/bounty approve <uid> <comment_id> <digest>
+```
+
+The approval's `created_at` must be strictly later than the claim's `updated_at`. Same-second approvals and old approvals without a digest no longer count. **Re-approve pending claims** in either case and after any later claim edit. Post a fresh comment because editing an approval leaves its creation time unchanged.
+
+`uid` is the claimant's numeric GitHub user ID and `comment_id` is the claim comment's numeric ID. To calculate `digest`, start with the current GitHub comment body, including `/bounty claim`. Apply Python's `str.strip()` to remove only outer whitespace, encode as UTF-8 and take the first 16 lowercase hex characters of SHA-256. Keep all internal whitespace, line endings and JSON formatting. The example claim gives `bf0eb7cff980e619` with LF and `538c6487be9295da` with CRLF.
+
+To preview the text and matching command together, replace `REPO` and `COMMENT_ID` and run this from the repository root. Review the displayed text before posting the command.
+
+```sh
+gh api repos/iceroot-network/REPO/issues/comments/COMMENT_ID | PYTHONPATH=scripts python3 -c '
+import json, sys
+from bot import approval_command
+claim = json.load(sys.stdin)
+print(repr(claim["body"]))
+print(approval_command(claim))'
 ```
 
 The approval must be created after the claim's last edit. There must be exactly one approved current claim. For ordinary bugs and contributions, the claim author must also be the issue or pull request author. For public security tracking, the maintainer explicitly confirms the original private reporter. Add the trusted acceptance and rating labels. Contributions must be merged pull requests, except posted tasks and credit-only records; ordinary bugs and posted issue tasks must be closed. Acceptance and reproduction evidence still need human review.
@@ -53,7 +68,7 @@ For a posted task, a listed maintainer writes an unedited `/bounty offer <whole 
 
 From the same GitHub account, [sign with your existing testnet account and post the link](bindings/README.md) in a separate, unedited comment on that item. A successful scan of a new claim proposes the reward and records a valid link as `pending`. A later scan of a recorded source can add a new link. Link history follows GitHub publication time across issues. Reviewers check conflicting posts separately.
 
-If the proposal is missing, check the rating and acceptance labels, both numbers in the approval, and whether a claim edit requires fresh approval. Check that the link comment was never edited. A maintainer can check the scan's `review.json` and the approver's numeric GitHub ID in [config.json](config.json). Claim approval, merged listing approval and signature verification are separate steps.
+If the proposal is missing, check the rating and acceptance labels, both IDs and the digest in the approval, and the comment timestamps. Check that the link comment was never edited. A maintainer can check the scan's `review.json` and the approver's numeric GitHub ID in [config.json](config.json). Claim approval, merged listing approval and signature verification are separate steps.
 
 Reviewers must confirm the claimant has [signed the CLA](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md#contributor-license-agreement) before approving a reward. The collector checks team exclusion at proposal time. Reviewers check again at approval. Joining the team later does not invalidate an approved or settled reward.
 

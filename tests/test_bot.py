@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from bot import GitHub, collect_links, notify_sources, prepare_statement, propose_item, publish, scan, trusted_label
+from bot import (GitHub, approval_command, collect_links, notify_sources, prepare_statement, propose_item, publish,
+                 scan, trusted_label)
 from schema import Invalid, load
 from validate import RATE_SCHEDULE, RATES, ROOT, validate, validate_data
 
@@ -45,7 +46,7 @@ class Bot(unittest.TestCase):
                       "created_at": "2026-08-01T00:00:00Z", "updated_at": "2026-08-01T00:00:00Z",
                       "body": '/bounty claim\n{"related_party":false,"relationship":null,"team_member":false,"advisory":null}'}
         self.approval = {"id": 10, "user": {"id": 42}, "created_at": "2026-08-02T00:00:00Z",
-                         "updated_at": "2026-08-02T00:00:00Z", "body": "/bounty approve 123 9"}
+                         "updated_at": "2026-08-02T00:00:00Z", "body": "/bounty approve 123 9 bf0eb7cff980e619"}
 
     def propose(self, api=None):
         propose_item(api or PublicAPI(), "iceroot-network/example", self.issue,
@@ -58,6 +59,7 @@ class Bot(unittest.TestCase):
         self.events.append({"id": 2, "event": "labeled", "actor": {"id": 42},
                             "label": self.issue["labels"][-1], "created_at": "2026-08-02T00:00:00Z"})
         self.claim["body"] = self.claim["body"].replace('"advisory":null', '"advisory":"GHSA-cccc-cccc-cccc"')
+        self.approval["body"] = approval_command(self.claim)
 
     def test_accepted_contribution_creates_shared_id_once(self):
         self.propose()
@@ -86,19 +88,50 @@ class Bot(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "conflicting"):
             self.propose()
 
-    def test_edited_claim_invalidates_approval(self):
-        self.claim["updated_at"] = "2026-08-03T00:00:00Z"
+    def test_matching_digest_one_second_after_edit_is_accepted(self):
+        self.claim["body"] = " \n" + self.claim["body"] + "\r\n"
+        self.claim["updated_at"] = "2026-08-01T23:59:59Z"
+        self.propose()
+        self.assertIn("DEV-0001", self.data["entries"])
+
+    def test_same_second_edit_invalidates_approval(self):
+        self.claim["updated_at"] = self.approval["created_at"]
+        self.approval["updated_at"] = "2026-08-02T00:00:01Z"
         with self.assertRaisesRegex(Invalid, "current claim"):
             self.propose()
 
+    def test_edit_after_approval_invalidates_it(self):
+        self.claim["updated_at"] = "2026-08-02T00:00:01Z"
+        with self.assertRaisesRegex(Invalid, "current claim"):
+            self.propose()
+
+    def test_wrong_digest_is_rejected(self):
+        self.approval["body"] = "/bounty approve 123 9 bf0eb7cff980e618"
+        with self.assertRaisesRegex(Invalid, "current claim"):
+            self.propose()
+
+    def test_approval_without_digest_is_rejected(self):
+        self.approval["body"] = "/bounty approve 123 9"
+        with self.assertRaisesRegex(Invalid, "current claim"):
+            self.propose()
+
+    def test_changed_claim_text_requires_a_new_digest(self):
+        self.claim["body"] = self.claim["body"].replace("\n", "\r\n")
+        with self.assertRaisesRegex(Invalid, "current claim"):
+            self.propose()
+        self.approval["body"] = "/bounty approve 123 9 538c6487be9295da"
+        self.propose()
+        self.assertIn("DEV-0001", self.data["entries"])
+
     def test_non_author_cannot_redirect_contribution(self):
         self.claim["user"]["id"] = 456
-        self.approval["body"] = "/bounty approve 456 9"
+        self.approval["body"] = approval_command(self.claim)
         with self.assertRaisesRegex(Invalid, "current claim"):
             self.propose()
 
     def test_self_declared_team_ineligible(self):
         self.claim["body"] = self.claim["body"].replace('"team_member":false', '"team_member":true')
+        self.approval["body"] = approval_command(self.claim)
         with self.assertRaisesRegex(Invalid, "team members"):
             self.propose()
 
@@ -284,7 +317,7 @@ class Bot(unittest.TestCase):
         user = fixture["github_user_id"]
         payload = {k: fixture[k] for k in ("testnet_address", "signed_at", "message", "public_key", "signature")}
         self.issue["user"]["id"] = self.claim["user"]["id"] = user
-        self.approval["body"] = f"/bounty approve {user} 9"
+        self.approval["body"] = approval_command(self.claim)
         link = {"id": 11, "user": {"id": user}, "html_url": self.issue["html_url"] + "#issuecomment-11",
                 "created_at": "2030-01-02T00:00:00Z", "updated_at": "2030-01-02T00:00:00Z",
                 "body": "/bounty link\n" + json.dumps(payload)}

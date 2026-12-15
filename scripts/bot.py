@@ -3,6 +3,7 @@
 
 import argparse
 import copy
+import hashlib
 import json
 import os
 import re
@@ -83,8 +84,17 @@ def trusted_label(issue, events, label, maintainers):
 MAX_COMMAND_CHARS = 40 * 1024
 
 
+def comment_body(comment):
+    return (comment.get("body") or "").strip()
+
+
+def approval_command(claim):
+    digest = hashlib.sha256(comment_body(claim).encode("utf-8")).hexdigest()[:16]
+    return f"/bounty approve {claim['user']['id']} {claim['id']} {digest}"
+
+
 def command(comment, prefix):
-    body = (comment.get("body") or "").strip()
+    body = comment_body(comment)
     # The command line may end in LF or CRLF; the JSON after it is passed on untouched.
     match = re.match(re.escape(prefix) + r"\r?\n", body)
     if match is None:
@@ -128,10 +138,9 @@ def approved_claim(comments, maintainers, item_author, security=False, diagnosti
         uid = comment["user"]["id"]
         if not security and uid != item_author:
             continue
-        approvals = [c for c in comments if c["user"]["id"] in maintainers
-                     and c.get("body", "").strip() == f"/bounty approve {uid} {comment['id']}"
-                     and instant(c["created_at"]) >= instant(comment["updated_at"])]
-        if not approvals:
+        expected = approval_command(comment)
+        if not any(c["user"]["id"] in maintainers and comment_body(c) == expected
+                   and instant(c["created_at"]) > instant(comment["updated_at"]) for c in comments):
             try:
                 claim_declaration(payload)
             except Invalid as error:
