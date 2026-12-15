@@ -10,4 +10,6 @@ Good-faith research that follows these rules is authorized. The team will not pu
 
 A private report first is a condition for a security bounty. Violating the research rules or disclosing before the coordinated date forfeits the reward. A security reward enters the public record only after its advisory is published. These report commitments are separate from public announcements about live incidents, which are handled case by case. Read [the bounty rules and provisional amounts](README.md#security--contribution-bounties).
 
-Ordinary bugs without a security effect belong in the affected repository's public issue tracker. A security email address will be published only once its inbox is watched every working day. Until then, use the GitHub form.
+You can also report by email to legal@mono-labs.org, the second channel in the [organisation policy](https://github.com/iceroot-network/.github/blob/prod/SECURITY.md). Prefer the GitHub form.
+
+Ordinary bugs without a security effect belong in the affected repository's public issue tracker.
