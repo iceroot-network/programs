@@ -83,6 +83,8 @@ class Bot(unittest.TestCase):
         self.events += [{"id": 3, "event": "unlabeled", "actor": {"id": 42}, "label": self.issue["labels"][0], "created_at": "2026-08-03T00:00:00Z"},
                         {"id": 4, "event": "labeled", "actor": {"id": 99}, "label": self.issue["labels"][0], "created_at": "2026-08-03T00:00:01Z"}]
         self.assertFalse(trusted_label(self.issue, self.events, "bounty: tier 3", [42]))
+        self.events[-1]["actor"] = None
+        self.assertFalse(trusted_label(self.issue, self.events, "bounty: tier 3", [42]))
 
     def test_conflicting_rating_rejected(self):
         self.issue["labels"].append({"name": "bounty: tier 1"})
