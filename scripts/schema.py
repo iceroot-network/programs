@@ -14,16 +14,20 @@ def require(condition, message):
         raise Invalid(message)
 
 
-def load(path):
+def loads(text):
     def pairs(items):
         result = {}
         for key, value in items:
             require(key not in result, f"duplicate JSON key: {key}")
             result[key] = value
         return result
+    return json.loads(text, object_pairs_hook=pairs,
+                      parse_constant=lambda value: require(False, f"invalid number: {value}"))
+
+
+def load(path):
     try:
-        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs,
-                          parse_constant=lambda value: require(False, f"invalid number: {value}"))
+        return loads(path.read_text(encoding="utf-8"))
     except RecursionError:
         raise Invalid(f"{path.name}: JSON is nested too deeply") from None
 

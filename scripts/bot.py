@@ -15,7 +15,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
-from schema import Invalid, check, instant, load, require
+from schema import Invalid, check, instant, load, loads, require
 from validate import (ROOT, binding_hold, budget_period, mainnet_live, month_end, rates_at, recognition_month,
                       reserved_for_statement, validate, validate_data)
 
@@ -101,11 +101,17 @@ def command(comment, prefix):
         return None
     require(len(body) - match.end() <= MAX_COMMAND_CHARS, f"command in comment {comment['id']} is too large")
     try:
-        result = json.loads(body[match.end():])
+        result = loads(body[match.end():])
+    except Invalid as error:
+        raise Invalid(f"comment {comment['id']}: {error}") from None
     except (ValueError, TypeError, RecursionError):
         # Deeply nested input exhausts the parser's stack instead of failing as a syntax error.
         raise Invalid(f"invalid command JSON in comment {comment['id']}") from None
     require(isinstance(result, dict), "command must contain a JSON object")
+    if prefix == "/bounty link":
+        for field, limit in (("testnet_address", 2000), ("message", 2000), ("public_key", 8192), ("signature", 16384)):
+            if field in result:
+                require(isinstance(result[field], str) and 1 <= len(result[field]) <= limit, f"invalid {field}")
     return result
 
 
@@ -113,7 +119,9 @@ def claim_declaration(payload):
     require(set(payload) == {"related_party", "relationship", "team_member", "advisory"}, "unknown or missing claim fields")
     require(type(payload["related_party"]) is bool and type(payload["team_member"]) is bool,
             "claim declarations must be booleans")
-    require(payload["relationship"] is None or isinstance(payload["relationship"], str), "invalid relationship")
+    for field in ("relationship", "advisory"):
+        value = payload[field]
+        require(value is None or isinstance(value, str) and 1 <= len(value) <= 2000, f"invalid {field}")
     require(payload["related_party"] == bool(payload["relationship"] and payload["relationship"].strip()),
             "related-party relationship must be stated")
     require(not payload["team_member"], "team members cannot earn")
