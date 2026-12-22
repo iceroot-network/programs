@@ -84,7 +84,7 @@ Rewards that exceed the remaining cap queue in full for the next period. They co
 
 ## How to Participate
 
-Outside pull requests are welcome against `dev`. Sign the [Contributor License Agreement](https://github.com/iceroot-network/.github/blob/prod/CLA.md) once before your first merge using the [signing instructions](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md#contributor-license-agreement). You can submit a report before signing, but you cannot earn a bounty until you sign.
+Outside pull requests are welcome against `dev`. Sign the [Contributor License Agreement](https://github.com/iceroot-network/.github/blob/prod/CLA.md) once before your first merge using the [signing instructions](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md#contributor-license-agreement). You can submit a report before signing, but you cannot earn a bounty until you sign. If you only report and have no pull request, [sign on this page](https://github.com/iceroot-network/programs/issues/51) with one comment.
 
 The **Bounty records** workflow is currently disabled. Claims and account links are not collected automatically.
 
