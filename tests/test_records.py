@@ -29,10 +29,25 @@ class Records(unittest.TestCase):
 
     def test_live_and_example_datasets(self):
         data, config = validate(REPO)
-        self.assertEqual(len(data["programs"]), 3)
-        self.assertEqual(sorted(data["entries"]), sorted(data["bounties"]))
-        self.assertTrue(all(not e["example"] for e in data["entries"].values()))
-        self.assertTrue(all(p["address"] is None for p in config["pools"]))
+        self.assertLessEqual({"SEC", "BUG", "DEV"}, {k for k, p in data["programs"].items() if p["bounty"]})
+        for pool in config["pools"]:
+            if pool["address"] is not None:
+                address(pool["address"], "ice")
+        for folder, records in data.items():
+            self.assertTrue(all(not r["example"] for r in records.values()), folder)
+            self.assertTrue(all(r["example"] for r in self.data[folder].values()), folder)
+
+        payable = {}
+        for key, bounty in data["bounties"].items():
+            credit_only = bounty["status"] == "accepted" and bounty["amount"] == "0"
+            if bounty["status"] in {"duplicate", "rejected"} or credit_only:
+                self.assertIsNone(bounty["entry"], key)
+            else:
+                self.assertIn(bounty["status"], {"accepted", "paid", "credited"}, key)
+                self.assertGreater(int(bounty["amount"]), 0, key)
+                self.assertEqual(bounty["entry"], key)
+                payable[key] = bounty["amount"]
+        self.assertEqual({key: entry["amount"] for key, entry in data["entries"].items()}, payable)
 
     def test_fixed_fingerprint_vector(self):
         preimage = b"iceroot-entry:v1|DEV-0001|example-developer-pool|example-mainnet-account=250000000000000000000|1"
