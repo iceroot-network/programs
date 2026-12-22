@@ -56,7 +56,7 @@ The Development Fund and the Ecosystem Fund are separate from the genesis pools.
 
 Security reports and confirmed bugs draw from the **Security and bug bounties pool**; accepted code, documentation, and tests draw from the **Developer ecosystem pool**. Maintainers determine severity, tier, acceptance, and duplicates.
 
-The schedule below is **provisional** in ROOT. Maintainers review it quarterly and will finalize it once ROOT has an on-chain value. A review never reduces an earned reward. The rate is the one in effect when your report or pull request first arrives, using the earliest verified submission time in UTC. For security reports, that means the original private submission. A later close, merge, advisory publication, claim or claim edit cannot raise or lower that rate. Posted tasks keep their announced offer.
+The schedule below is **provisional** in ROOT. Maintainers review it quarterly. The final table is not published yet. A review never reduces an earned reward. The rate is the one in effect when your report or pull request first arrives, using the earliest verified submission time in UTC. For security reports, that means the original private submission. A later close, merge, advisory publication, claim or claim edit cannot raise or lower that rate. Posted tasks keep their announced offer.
 
 ### Security & Bug Rewards (`SEC` / `BUG`)
 
