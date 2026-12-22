@@ -15,7 +15,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
-from schema import Invalid, check, instant, load, require
+from schema import Invalid, check, instant, load, loads, require
 from validate import (ROOT, binding_hold, budget_period, mainnet_live, month_end, rates_at, recognition_month,
                       reserved_for_statement, validate, validate_data)
 
@@ -72,10 +72,10 @@ def trusted_label(issue, events, label, maintainers):
     if label not in {x["name"] for x in issue["labels"]}:
         return False
     changes = [e for e in events if e.get("event") in {"labeled", "unlabeled"}
-               and e.get("label", {}).get("name") == label]
+               and (e.get("label") or {}).get("name") == label]
     changes.sort(key=lambda e: (e["created_at"], e["id"]))
     return bool(changes and changes[-1]["event"] == "labeled"
-                and changes[-1].get("actor", {}).get("id") in maintainers)
+                and (changes[-1].get("actor") or {}).get("id") in maintainers)
 
 
 # A claim or link payload is a flat object. The largest legitimate one is a link with every field at its
@@ -101,11 +101,17 @@ def command(comment, prefix):
         return None
     require(len(body) - match.end() <= MAX_COMMAND_CHARS, f"command in comment {comment['id']} is too large")
     try:
-        result = json.loads(body[match.end():])
+        result = loads(body[match.end():])
+    except Invalid as error:
+        raise Invalid(f"comment {comment['id']}: {error}") from None
     except (ValueError, TypeError, RecursionError):
         # Deeply nested input exhausts the parser's stack instead of failing as a syntax error.
         raise Invalid(f"invalid command JSON in comment {comment['id']}") from None
     require(isinstance(result, dict), "command must contain a JSON object")
+    if prefix == "/bounty link":
+        for field, limit in (("testnet_address", 2000), ("message", 2000), ("public_key", 8192), ("signature", 16384)):
+            if field in result:
+                require(isinstance(result[field], str) and 1 <= len(result[field]) <= limit, f"invalid {field}")
     return result
 
 
@@ -113,7 +119,9 @@ def claim_declaration(payload):
     require(set(payload) == {"related_party", "relationship", "team_member", "advisory"}, "unknown or missing claim fields")
     require(type(payload["related_party"]) is bool and type(payload["team_member"]) is bool,
             "claim declarations must be booleans")
-    require(payload["relationship"] is None or isinstance(payload["relationship"], str), "invalid relationship")
+    for field in ("relationship", "advisory"):
+        value = payload[field]
+        require(value is None or isinstance(value, str) and 1 <= len(value) <= 2000, f"invalid {field}")
     require(payload["related_party"] == bool(payload["relationship"] and payload["relationship"].strip()),
             "related-party relationship must be stated")
     require(not payload["team_member"], "team members cannot earn")
@@ -308,7 +316,7 @@ def collect_links(comments, data, notes=None, *, config=None, schema=None):
             seen.add(comment["html_url"])
         except (Invalid, KeyError, TypeError) as error:
             if notes is not None:
-                notes.append(f"comment {comment['id']}: {error}")
+                notes.append(f"comment {comment.get('id', '?')}: {error}")
 
     bindings = data["bindings"]
     for (uid, posted), posts in sorted(staged.items()):
@@ -348,26 +356,30 @@ def scan(api, data, config, schemas, notifications=None):
             continue
         require(re.fullmatch(r"iceroot-network/[A-Za-z0-9_.-]+", repo), "unexpected repository")
         for issue in api.pages(f"/repos/{repo}/issues", state="all", sort="created", direction="asc"):
-            if (notifications is not None and "pull_request" in issue and issue.get("state") == "open"
-                    and issue.get("author_association") == "FIRST_TIME_CONTRIBUTOR"):
-                notifications.append({"source": issue["html_url"], "marker": "welcome-v1",
-                    "body": "Contribution rewards follow https://github.com/iceroot-network/programs. Read the claim and signed account-link steps before requesting a reward.", "label": None})
-            if not any(label["name"].startswith("bounty:") for label in issue["labels"]):
-                merged = (issue.get("pull_request") or {}).get("merged_at")
-                if merged and issue["user"]["id"] not in config["team_ids"]:
-                    notes.append(f"{issue['html_url']}: review whether a bounty label is needed")
-                continue
-            comments = list(api.pages(f"/repos/{repo}/issues/{issue['number']}/comments"))
-            events = list(api.pages(f"/repos/{repo}/issues/{issue['number']}/events"))
-            found = []
+            source, found = repo, []
             try:
+                source = issue["html_url"]
+                require(isinstance(source, str), "invalid issue URL")
+                if issue.get("user") is None:
+                    issue = dict(issue, user={"id": None})
+                if (notifications is not None and "pull_request" in issue and issue.get("state") == "open"
+                        and issue.get("author_association") == "FIRST_TIME_CONTRIBUTOR"):
+                    notifications.append({"source": source, "marker": "welcome-v1",
+                        "body": "Contribution rewards follow https://github.com/iceroot-network/programs. Read the claim and signed account-link steps before requesting a reward.", "label": None})
+                if not any(label["name"].startswith("bounty:") for label in issue["labels"]):
+                    merged = (issue.get("pull_request") or {}).get("merged_at")
+                    if merged and issue["user"]["id"] not in config["team_ids"]:
+                        found.append("review whether a bounty label is needed")
+                    continue
+                comments = list(api.pages(f"/repos/{repo}/issues/{issue['number']}/comments"))
+                events = list(api.pages(f"/repos/{repo}/issues/{issue['number']}/events"))
                 record = review_item(api, repo, issue, comments, events, data, config, found)
-            except (Invalid, KeyError, TypeError, ValueError) as error:
+                links = [c for c in comments if (c.get("body") or "").lstrip().startswith("/bounty link")]
+            except (Invalid, AttributeError, KeyError, TypeError, ValueError, OverflowError) as error:
                 found.append(str(error))
                 continue
             finally:
-                notes.extend(f"{issue['html_url']}: {x}" for x in found)
-            links = [c for c in comments if (c.get("body") or "").lstrip().startswith("/bounty link")]
+                notes.extend(f"{source}: {x}" for x in found)
             if record is None:
                 # A previously recorded source can still acquire a new account link.
                 link_posts.extend(links)
@@ -384,7 +396,7 @@ def scan(api, data, config, schemas, notifications=None):
                 for value in candidate[folder].values():
                     check(value, schemas[folder])
             validate_data(candidate, config)
-        except (Invalid, KeyError, TypeError, ValueError) as error:
+        except (Invalid, AttributeError, KeyError, TypeError, ValueError, OverflowError) as error:
             notes.append(f"{record['source']}: {error}")
             continue
         data.clear()

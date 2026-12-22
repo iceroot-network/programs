@@ -55,7 +55,9 @@ def genesis_manifest(data, config, key, cutoff, deferred=None, examples=False, e
             if deferred is not None:
                 deferred.append(entry["id"])
             continue
-        reason = binding_hold(data, config, entry, cutoff) if entry["binding"] else "binding missing"
+        reason = "binding missing" if not entry["binding"] else (
+            binding_hold(data, config, entry, cutoff)
+            or (config["mainnet_at"] and binding_hold(data, config, entry, config["mainnet_at"])))
         if reason:
             if excluded is not None:
                 excluded.append({"entry": entry["id"], "reason": reason})
