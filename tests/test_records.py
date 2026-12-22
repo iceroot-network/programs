@@ -15,6 +15,7 @@ from prepare import export_statement, genesis_manifest
 from support import blank_live
 
 REPO = Path(__file__).resolve().parents[1]
+CONFIGS = ("config.json", "tests/example-config.json")
 
 
 class Records(unittest.TestCase):
@@ -109,6 +110,43 @@ class Records(unittest.TestCase):
     def test_pool_total(self):
         self.config["pools"][1]["allocation"] = str(499 * ROOT)
         self.invalid("pool allocation exceeded")
+
+    def test_pool_allocations_add_up_to_the_genesis_supply(self):
+        millions = {"security": 30, "developer": 20, "participation": 20,
+                    "campaigns": 10, "reserve": 10, "community": 10}
+        for name in CONFIGS:
+            with self.subTest(config=name):
+                allocations = {p["id"]: int(p["allocation"]) for p in load(REPO / name)["pools"]}
+                self.assertEqual(allocations, {key: n * 10**6 * ROOT for key, n in millions.items()})
+                self.assertEqual(sum(allocations.values()), 10**26)
+
+    def test_readme_states_every_allocation(self):
+        text = (REPO / "README.md").read_text(encoding="utf-8")
+        for pool in load(REPO / "config.json")["pools"]:
+            self.assertIn(f"| **{pool['label']}** | `{int(pool['allocation']) // ROOT:,}` |", text)
+
+    def test_no_pool_for_founders_or_a_team(self):
+        for name in CONFIGS:
+            for pool in load(REPO / name)["pools"]:
+                self.assertNotRegex(f"{pool['id']} {pool['label']}".lower(), "founder|shareholder|team")
+        team = dict(self.config["pools"][-1], id="team", label="Team pool", address="example-team-pool")
+        seventh = dict(self.config, pools=self.config["pools"] + [team])
+        with self.assertRaisesRegex(Invalid, "too many items"):
+            check(seventh, load(REPO / "schemas/config.schema.json"))
+        self.config["pools"][-1] = team
+        self.invalid("only the six program pools belong in the list")
+
+    def test_program_can_draw_on_the_participation_pool(self):
+        for folder in ("statements", "genesis"):
+            self.data[folder].clear()
+        self.data["programs"]["DEV"]["pool"] = "participation"
+        for entry in self.data["entries"].values():
+            entry["payment"]["pool_address"] = "example-participation-pool"
+            entry["fingerprint"] = fingerprint(entry)
+            entry["memo"] = memo(entry)
+        validate_data(self.data, self.config, True)
+        self.config["pools"][2]["allocation"] = str(499 * ROOT)
+        self.invalid("participation: pool allocation exceeded")
 
     def test_shared_pool_cap_cannot_be_split_between_programs(self):
         data, config = blank_live(REPO)

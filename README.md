@@ -33,23 +33,28 @@
 
 Entries record what each ROOT payout is for. Maintainers review entries; each covered pool's **2-of-3 multisig** approves and signs its payments. Automation proposes updates and prepares unsigned payment instructions only — it never holds keys or executes payments.
 
-Only these **five genesis pool accounts** follow this list:
+Mainnet genesis is planned with **six pool accounts**, and all six follow this list. The allocations are provisional until the mainnet genesis is sealed.
 
 | Pool | Genesis Allocation (ROOT) | Tracking Scope |
 | --- | ---: | --- |
-| **Security and bug bounty pool** | `30,000,000` | `SEC` security reports and `BUG` confirmed bugs |
-| **Developer ecosystem pool** | `15,000,000` | `DEV` accepted code, tests, documentation, and posted bounties |
-| **Ecosystem campaigns pool** | `10,000,000` | Approved ecosystem campaign programs |
-| **Long-term reserve pool** | `At least 10,000,000` | Long-term reserve plus unearned/unbound participation shares |
-| **Community and ambassadors pool** | `5,000,000` | Community and ambassador programs |
+| **Security and bug bounties pool** | `30,000,000` | `SEC` security reports and `BUG` confirmed bugs |
+| **Developer ecosystem pool** | `20,000,000` | `DEV` accepted code, tests, documentation, and posted bounties |
+| **Testnet and launch participation pool** | `20,000,000` | Testnet and launch participation. The earning rules are not published yet |
+| **Ecosystem campaigns pool** | `10,000,000` | Approved ecosystem campaign programs. The detailed rules are not published yet |
+| **Long-term reserve pool** | `10,000,000` | Later programs. A program must be on this list before the pool pays for it. The detailed rules are not published yet |
+| **Community and ambassadors pool** | `10,000,000` | Community and ambassador programs. The detailed rules are not published yet |
 
-The team account and the Development and Ecosystem funds show balances and transfers on the explorer without program entries. The `10,000,000` ROOT testnet and launch participation pool has no pool account: earned shares are direct mainnet genesis allocations, and unearned or unbound shares move to the Long-term reserve (distribution rules are not decided yet, and this repository holds no participation records).
+The six allocations add up to the genesis supply of `100,000,000` ROOT. No genesis allocation is reserved for founders, shareholders or team members.
+
+Participation shares that are earned and bound before mainnet are credited to the participants at genesis. The rest of that pool stays in its own account and pays launch participation later. No program draws on it yet, and this repository holds no participation records.
+
+The Development Fund and the Ecosystem Fund are separate from the genesis pools. Each starts at zero and receives 5% of every block reward. Their payments have no program entries.
 
 ---
 
 ## Security & Contribution Bounties
 
-Security reports and confirmed bugs draw from the **Security and bug bounty pool**; accepted code, documentation, and tests draw from the **Developer ecosystem pool**. Maintainers determine severity, tier, acceptance, and duplicates.
+Security reports and confirmed bugs draw from the **Security and bug bounties pool**; accepted code, documentation, and tests draw from the **Developer ecosystem pool**. Maintainers determine severity, tier, acceptance, and duplicates.
 
 The schedule below is **provisional** in ROOT. Maintainers review it quarterly and will finalize it once ROOT has an on-chain value. A review never reduces an earned reward. The rate is the one in effect when your report or pull request first arrives, using the earliest verified submission time in UTC. For security reports, that means the original private submission. A later close, merge, advisory publication, claim or claim edit cannot raise or lower that rate. Posted tasks keep their announced offer.
 

@@ -5,7 +5,7 @@
   "title": "Contribution rewards",
   "pool": "developer",
   "rules": "https://github.com/iceroot-network/programs/blob/prod/README.md#security--contribution-bounties",
-  "budget": "15000000000000000000000000",
+  "budget": "20000000000000000000000000",
   "yearly_cap": "375000000000000000000000",
   "status": "open",
   "bounty": true
