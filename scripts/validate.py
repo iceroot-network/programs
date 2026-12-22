@@ -111,9 +111,9 @@ def address(value, prefix, example=False):
     require(data[-7] & 15 == 0, "noncanonical address padding")
 
 
-def read_records(root, examples=False):
+def read_records(root, examples=False, kinds=KINDS):
     result = {}
-    for folder, kind in KINDS.items():
+    for folder, kind in kinds.items():
         records = {}
         schema = load(root / "schemas" / f"{kind}.schema.json")
         for path in sorted((root / folder).rglob("*.json")):

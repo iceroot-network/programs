@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "example": true,
+  "id": "DF-0001",
+  "fund": "development",
+  "kind": "transfer",
+  "at": "2030-03-12T00:00:00Z",
+  "amount": "1000000000000000000000",
+  "purpose": "Deposit at an exchange for a later conversion",
+  "related_party": false,
+  "relationship": null,
+  "sources": [],
+  "transfer": {
+    "transaction_id": "1111111111111111111111111111111111111111111111111111111111111111",
+    "height": 118800,
+    "fee": "15000000000000000",
+    "destination": "exchange",
+    "recipients": [
+      {
+        "address": "example-exchange-account",
+        "amount": "1000000000000000000000"
+      }
+    ]
+  },
+  "conversion": null,
+  "expenditure": null,
+  "evidence": [],
+  "note": "A deposit. It does not state that ROOT was converted or sold.",
+  "cancelled": false
+}

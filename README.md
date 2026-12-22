@@ -22,7 +22,7 @@
 ---
 
 > [!NOTE]
-> **Pre-mainnet status and funding:** There is no ICO, presale or private sale, and no genesis ROOT is reserved for founders, shareholders or the team. Genesis allocations are not sold to fund Mono Labs; ROOT that the Development and Ecosystem Funds earn from block rewards may be sold to pay for their documented purposes. Not selling genesis ROOT to finance Mono Labs is a commitment. Neither these records nor the chain can prove it, because a transfer on the chain does not show whether ROOT was sold elsewhere. Pool addresses and mainnet dates are not published yet; `null` values in [config.json](config.json) mean unknown, not an address or launch announcement. The protocol does not enforce program spending rules. The [documentation site](https://docs.iceroot.com/programs/) describes this repository. The [explorer](https://scan.iceroot.com) shows a payout's memo, with the entry id and fingerprint, as plain text; linking it to the entry here is planned and not built yet, so look the id up in [entries/](entries/README.md) by hand.
+> **Pre-mainnet status and funding:** There is no ICO, presale or private sale, and no genesis ROOT is reserved for founders, shareholders or the team. Genesis allocations are not sold to fund Mono Labs; ROOT that the Development and Ecosystem Funds earn from block rewards may be sold to pay for their documented purposes. Not selling genesis ROOT to finance Mono Labs is a commitment. Neither these records nor the chain can prove it, because a transfer on the chain does not show whether ROOT was sold elsewhere. Pool and fund addresses are not published yet, and the target date of mainnet can still change; `null` values in [config.json](config.json) and [funds/funds.json](funds/funds.json) mean unknown, not an address or launch announcement. The protocol does not enforce program or fund spending rules. The [documentation site](https://docs.iceroot.com/programs/) describes this repository. The [explorer](https://scan.iceroot.com) shows a payout's memo, with the entry id and fingerprint, as plain text; linking it to the entry here is planned and not built yet, so look the id up in [entries/](entries/README.md) by hand.
 
 > [!IMPORTANT]
 > **Found a security vulnerability?** [Report privately via GitHub Security Advisories](https://github.com/iceroot-network/.github/security/advisories/new) first. Private disclosure is required for security bounty eligibility — do not open public issues, claims, or payout records until the advisory is published.
@@ -48,7 +48,7 @@ The six allocations add up to the genesis supply of `100,000,000` ROOT. No genes
 
 Participation shares that are earned and bound before mainnet are credited to the participants at genesis. The rest of that pool stays in its own account and pays launch participation later. No program draws on it yet, and this repository holds no participation records.
 
-The Development Fund and the Ecosystem Fund are separate from the genesis pools. Each starts at zero and receives 5% of every block reward. Their payments have no program entries.
+The Development Fund and the Ecosystem Fund are separate from the genesis pools. Each starts at zero and receives 5% of every block reward. The records of what they do with it live in [funds/](funds/README.md). Format available; records start after mainnet genesis.
 
 ---
 
@@ -113,8 +113,9 @@ After mainnet, approved rewards are paid manually once per month from each pool'
 | [bindings/](bindings/README.md) | Signed GitHub-to-testnet account links and mainnet binding evidence |
 | [statements/](statements/README.md) | Monthly statements containing separate unsigned transfer instructions |
 | [genesis/](genesis/README.md) | Manifests of program rewards allocated at mainnet genesis |
+| [funds/](funds/README.md) | Transfers, conversions, expenditures and summaries by quarter of the Development Fund and the Ecosystem Fund |
 | [schemas/](schemas/README.md) | Offline JSON Schemas validated without network access |
-| [scripts/](scripts) | Offline validator, record bot, and payment preparation tooling |
+| [scripts/](scripts) | Offline validators, record bot, and payment preparation tooling |
 | [tests/](tests) | Offline unit tests and isolated example fixtures |
 
 ---
@@ -153,6 +154,8 @@ Requires **Python 3.11 or later** with zero external packages, network access, o
 ```sh
 python3 scripts/validate.py
 python3 scripts/validate.py --examples
+python3 scripts/funds.py
+python3 scripts/funds.py --examples
 python3 -m unittest discover -s tests -v
 python3 scripts/bot.py --offline --month 2026-08 --output bot-output
 ```

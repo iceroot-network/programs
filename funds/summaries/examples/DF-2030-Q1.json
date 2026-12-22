@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "example": true,
+  "id": "DF-2030-Q1",
+  "fund": "development",
+  "prepared_at": "2030-04-05T00:00:00Z",
+  "last_height": 334800,
+  "opening_balance": "0",
+  "block_rewards": "33480000000000000000000",
+  "other_received": "0",
+  "transferred": "1000000000000000000000",
+  "fees": "15000000000000000",
+  "other_fees": "0",
+  "closing_balance": "32479985000000000000000",
+  "converted": "600000000000000000000",
+  "spent": [
+    {
+      "category": "infrastructure-hosting",
+      "amount": "400000000000000000000"
+    }
+  ],
+  "related_party": {
+    "transferred": "0",
+    "converted": "0",
+    "spent": "400000000000000000000"
+  },
+  "records": [
+    "DF-0001",
+    "DF-0002",
+    "DF-0003"
+  ],
+  "note": null
+}

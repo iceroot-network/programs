@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "example": true,
+  "id": "DF-0002",
+  "fund": "development",
+  "kind": "conversion",
+  "at": "2030-03-18T00:00:00Z",
+  "amount": "600000000000000000000",
+  "purpose": "Pay for hosting in March 2030",
+  "related_party": false,
+  "relationship": null,
+  "sources": [
+    {
+      "record": "DF-0001",
+      "amount": "600000000000000000000"
+    }
+  ],
+  "transfer": null,
+  "conversion": {
+    "asset": "EUR",
+    "amount_received": null
+  },
+  "expenditure": null,
+  "evidence": [],
+  "note": "The amount received is optional. This example leaves it open.",
+  "cancelled": false
+}

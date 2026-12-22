@@ -19,6 +19,8 @@ jobs:
         run: |
           python3 scripts/validate.py
           python3 scripts/validate.py --examples
+          python3 scripts/funds.py
+          python3 scripts/funds.py --examples
           python3 -m unittest discover -s tests -v
       - name: Check retained ids and settled history
         env:
@@ -26,4 +28,8 @@ jobs:
         run: |
           if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ]; then
             python3 scripts/validate.py --base "$BASE"
+            # A fund record is final once it is merged. A working branch can still correct the records it adds.
+            case "$GITHUB_EVENT_NAME:$GITHUB_REF_NAME" in
+              pull_request:*|push:dev|push:prod) python3 scripts/funds.py --base "$BASE" ;;
+            esac
           fi

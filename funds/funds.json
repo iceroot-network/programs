@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "funds": [
+    {
+      "id": "development",
+      "label": "Development Fund",
+      "share_basis_points": 500,
+      "address": null,
+      "purpose": "Continued operation and development of IceRoot by Mono Labs R&D LLC and its contributors.",
+      "categories": [
+        {
+          "id": "company-operations",
+          "label": "Operating costs of Mono Labs R&D LLC"
+        },
+        {
+          "id": "software-engineering",
+          "label": "Software engineering"
+        },
+        {
+          "id": "compensation",
+          "label": "Compensation of founders and developers"
+        },
+        {
+          "id": "research",
+          "label": "Research and development"
+        },
+        {
+          "id": "security-engineering",
+          "label": "Security engineering"
+        },
+        {
+          "id": "infrastructure-hosting",
+          "label": "Infrastructure and hosting"
+        },
+        {
+          "id": "hardware-equipment",
+          "label": "Hardware and development equipment"
+        },
+        {
+          "id": "audits-reviews",
+          "label": "Independent audits and technical reviews"
+        },
+        {
+          "id": "maintenance",
+          "label": "Software maintenance"
+        },
+        {
+          "id": "legal-accounting-administration",
+          "label": "Legal, accounting and administrative costs connected with IceRoot"
+        },
+        {
+          "id": "other",
+          "label": "Other costs of maintaining and developing the network"
+        }
+      ]
+    },
+    {
+      "id": "ecosystem",
+      "label": "Ecosystem Fund",
+      "share_basis_points": 500,
+      "address": null,
+      "purpose": "Support for the wider IceRoot ecosystem. It is not personal income of the founders.",
+      "categories": [
+        {
+          "id": "independent-developers",
+          "label": "Independent developers"
+        },
+        {
+          "id": "integrations",
+          "label": "Third-party integrations"
+        },
+        {
+          "id": "developer-tools",
+          "label": "Developer tools"
+        },
+        {
+          "id": "infrastructure-initiatives",
+          "label": "Infrastructure initiatives"
+        },
+        {
+          "id": "community-initiatives",
+          "label": "Community initiatives"
+        },
+        {
+          "id": "education",
+          "label": "Educational resources"
+        },
+        {
+          "id": "ecosystem-expansion",
+          "label": "Expansion of the ecosystem"
+        },
+        {
+          "id": "research-collaborations",
+          "label": "Research collaborations"
+        },
+        {
+          "id": "public-goods",
+          "label": "Public goods"
+        },
+        {
+          "id": "other",
+          "label": "Other initiatives for the long-term sustainability of IceRoot"
+        }
+      ]
+    }
+  ]
+}
