@@ -49,6 +49,25 @@ class CollectedClaims(unittest.TestCase):
         self.data, self.config = blank_live(REPO)
         self.config["maintainer_ids"] = [42]
 
+    def test_deleted_accounts_do_not_stop_the_scan(self):
+        issues = Issues((1, 2, 3, 4))
+        issues.items[1][0].update(user=None, labels=[], pull_request={"merged_at": issues.merged_at})
+        issues.items[2][0]["user"] = None
+        issues.items[3][2][0]["actor"] = None
+        notes = scan(issues, self.data, self.config, self.schemas)
+        self.assertTrue(any("/pull/1: review whether" in note for note in notes))
+        self.assertTrue(any("/pull/3: exactly one trusted" in note for note in notes))
+        self.assertEqual([b["source"] for b in self.data["bounties"].values()], [issues.items[4][0]["html_url"]])
+
+    def test_malformed_items_do_not_stop_the_scan(self):
+        issues = Issues((1, 2, 3, 4))
+        issues.items[1][0]["labels"] = [None]
+        issues.items[2][2].append(None)
+        del issues.items[3][0]["html_url"]
+        notes = scan(issues, self.data, self.config, self.schemas)
+        self.assertEqual(len(notes), 3)
+        self.assertEqual([b["source"] for b in self.data["bounties"].values()], [issues.items[4][0]["html_url"]])
+
     def test_issue_order_and_preexisting_claims(self):
         for order in ((1, 2), (2, 1)):
             for existing in (False, True):

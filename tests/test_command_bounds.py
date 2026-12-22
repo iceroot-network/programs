@@ -31,6 +31,25 @@ def refused(note):
 
 
 class CommandBounds(unittest.TestCase):
+    def test_duplicate_keys_are_invalid(self):
+        for prefix, text in (("/bounty claim", '{"related_party":true,"related_party":false}'),
+                             ("/bounty link", '{"message":"a","message":"b"}')):
+            with self.subTest(prefix=prefix), self.assertRaisesRegex(Invalid, "duplicate JSON key"):
+                command(post(1, 1, f"{prefix}\n{text}"), prefix)
+
+    def test_claim_text_limits(self):
+        payload = {"related_party": True, "relationship": "x" * 2000, "team_member": False, "advisory": None}
+        bot.claim_declaration(payload)
+        for field in ("relationship", "advisory"):
+            with self.subTest(field=field), self.assertRaisesRegex(Invalid, field):
+                bot.claim_declaration({**payload, field: "x" * 2001})
+
+    def test_link_text_limits(self):
+        for field, limit in (("testnet_address", 2000), ("message", 2000), ("public_key", 8192), ("signature", 16384)):
+            text = json.dumps({field: "x" * (limit + 1)})
+            with self.subTest(field=field), self.assertRaisesRegex(Invalid, field):
+                command(post(1, 1, "/bounty link\n" + text), "/bounty link")
+
     def test_deeply_nested_json_is_invalid(self):
         for prefix in PREFIXES:
             for depth in (1500, 10000):

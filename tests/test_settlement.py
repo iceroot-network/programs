@@ -275,6 +275,23 @@ class Settlement(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "predates mainnet"):
             validate_data(self.data, self.config, True)
 
+    def test_genesis_preview_leaves_out_links_that_end_before_mainnet(self):
+        other = self.second_payee()
+        for entry in (self.entry, other):
+            entry.update(status="bound", budget_period="pre-mainnet", earned_at="2030-02-10T00:00:00Z")
+            entry["approval"]["at"] = "2030-02-11T00:00:00Z"
+            self.data["bounties"][entry["id"]]["recorded_at"] = entry["earned_at"]
+        cutoff, mainnet = self.config["binding_deadline"], self.config["mainnet_at"]
+        for end, held in ((mainnet, True), (utc(instant(mainnet) + timedelta(seconds=1)), False)):
+            with self.subTest(end=end):
+                self.data["bindings"][other["binding"]].update(status="revoked", revoked_at=end)
+                excluded = []
+                manifest = genesis_manifest(self.data, self.config, "GENESIS-MAINNET", cutoff, examples=True, excluded=excluded)
+                self.assertEqual([x["entry"] for x in excluded], ["DEV-0002"] if held else [])
+                manifest["status"] = "frozen"
+                manifest["sha256"] = manifest_hash(manifest)
+                validate_data(dict(self.data, genesis={manifest["id"]: manifest}), self.config, True)
+
     def test_genesis_preview_isolates_late_verification_without_freezing(self):
         other = self.second_payee()
         for entry in (self.entry, other):

@@ -374,11 +374,13 @@ def validate_data(data, config, examples=False):
     frozen_credits = set()
     for manifest in manifests.values():
         require(manifest["sha256"] == manifest_hash(manifest), "genesis manifest hash mismatch")
+        binding_times = [("cutoff", manifest["cutoff"])]
         if manifest["status"] == "frozen":
             # Also for a manifest without credits: freezing is final whatever it contains.
             require(config["binding_deadline"] is not None and config["mainnet_at"] is not None,
                     "genesis dates must be published before freezing")
             require(instant(manifest["cutoff"]) <= instant(config["mainnet_at"]), "genesis cutoff is after mainnet")
+            binding_times.append(("mainnet_at", config["mainnet_at"]))
         for credit in manifest["credits"]:
             key = credit["entry"]
             require(key in entries and key not in credited and key not in assigned, "duplicate genesis or monthly allocation")
@@ -390,7 +392,9 @@ def validate_data(data, config, examples=False):
             require(credit["amount"] == entry["amount"] and credit["fingerprint"] == entry["fingerprint"]
                     and credit["recipients"] == entry["payment"]["recipients"], "genesis payment mismatch")
             require(instant(entry["approval"]["at"]) <= instant(manifest["cutoff"]), "genesis cutoff precedes approval")
-            binding_at(bindings[entry["binding"]], entry["github_user_id"], manifest["cutoff"], bindings, config)
+            for moment, at in binding_times:
+                reason = binding_hold(data, config, entry, at) if entry["binding"] else "binding missing"
+                require(not reason, f"{key}: genesis {moment} ({at}): {reason}")
             if manifest["status"] == "frozen":
                 frozen_credits.add(key)
     for entry in entries.values():
