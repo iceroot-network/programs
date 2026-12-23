@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iceroot-network/programs/schemas/fund-summary.schema.json",
+  "title": "fund-summary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "example",
+    "id",
+    "fund",
+    "prepared_at",
+    "last_height",
+    "opening_balance",
+    "block_rewards",
+    "other_received",
+    "transferred",
+    "fees",
+    "other_fees",
+    "closing_balance",
+    "converted",
+    "spent",
+    "related_party",
+    "records",
+    "note"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "example": {
+      "type": "boolean"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^(DF|EF)-[0-9]{4}-Q[1-4](-([2-9]|[1-9][0-9]+))?(?![\\s\\S])"
+    },
+    "fund": {
+      "enum": [
+        "development",
+        "ecosystem"
+      ]
+    },
+    "prepared_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_height": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "opening_balance": {
+      "$ref": "#/$defs/amount"
+    },
+    "block_rewards": {
+      "$ref": "#/$defs/amount"
+    },
+    "other_received": {
+      "$ref": "#/$defs/amount"
+    },
+    "transferred": {
+      "$ref": "#/$defs/amount"
+    },
+    "fees": {
+      "$ref": "#/$defs/amount"
+    },
+    "other_fees": {
+      "$ref": "#/$defs/amount"
+    },
+    "closing_balance": {
+      "$ref": "#/$defs/amount"
+    },
+    "converted": {
+      "$ref": "#/$defs/amount"
+    },
+    "spent": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "amount"
+        ],
+        "properties": {
+          "category": {
+            "type": "string",
+            "pattern": "^[a-z][a-z-]+(?![\\s\\S])"
+          },
+          "amount": {
+            "$ref": "#/$defs/amount"
+          }
+        }
+      }
+    },
+    "related_party": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transferred",
+        "converted",
+        "spent"
+      ],
+      "properties": {
+        "transferred": {
+          "$ref": "#/$defs/amount"
+        },
+        "converted": {
+          "$ref": "#/$defs/amount"
+        },
+        "spent": {
+          "$ref": "#/$defs/amount"
+        }
+      }
+    },
+    "records": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(DF|EF)-[0-9]{4,}(?![\\s\\S])"
+      }
+    },
+    "note": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "^[^@]*[^@\\s][^@]*(?![\\s\\S])"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "amount": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,39})(?![\\s\\S])"
+    }
+  }
+}

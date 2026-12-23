@@ -17,6 +17,7 @@ path = [
   "bindings/**",
   "bounties/**",
   "entries/**",
+  "funds/**",
   "genesis/**",
   "programs/**",
   "statements/**",

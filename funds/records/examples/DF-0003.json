@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "example": true,
+  "id": "DF-0003",
+  "fund": "development",
+  "kind": "expenditure",
+  "at": "2030-03-28T00:00:00Z",
+  "amount": "400000000000000000000",
+  "purpose": "Servers for public nodes in March 2030",
+  "related_party": true,
+  "relationship": "affiliate",
+  "sources": [
+    {
+      "record": "DF-0002",
+      "amount": "400000000000000000000"
+    }
+  ],
+  "transfer": null,
+  "conversion": null,
+  "expenditure": {
+    "category": "infrastructure-hosting",
+    "recipient": {
+      "type": "organization",
+      "value": "Example Hosting"
+    }
+  },
+  "evidence": [],
+  "note": null,
+  "cancelled": false
+}

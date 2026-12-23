@@ -9,7 +9,7 @@
   "pools": [
     {
       "id": "security",
-      "label": "Security and bug bounty pool",
+      "label": "Security and bug bounties pool",
       "allocation": "30000000000000000000000000",
       "address": null,
       "bounty_yearly_cap": "750000000000000000000000"
@@ -17,9 +17,16 @@
     {
       "id": "developer",
       "label": "Developer ecosystem pool",
-      "allocation": "15000000000000000000000000",
+      "allocation": "20000000000000000000000000",
       "address": null,
       "bounty_yearly_cap": "375000000000000000000000"
+    },
+    {
+      "id": "participation",
+      "label": "Testnet and launch participation pool",
+      "allocation": "20000000000000000000000000",
+      "address": null,
+      "bounty_yearly_cap": null
     },
     {
       "id": "campaigns",
@@ -38,7 +45,7 @@
     {
       "id": "community",
       "label": "Community and ambassadors pool",
-      "allocation": "5000000000000000000000000",
+      "allocation": "10000000000000000000000000",
       "address": null,
       "bounty_yearly_cap": null
     }

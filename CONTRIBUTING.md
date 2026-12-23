@@ -14,17 +14,19 @@ Everything in this repository is licensed as the [README](README.md) says.
 
 Propose changes by pull request. For a program or record change, include the program, evidence, amount in base units, eligibility and related-party disclosure. Do not include unpublished vulnerability details, secrets or personal information. Use [private reporting](https://github.com/iceroot-network/.github/security/advisories/new) for vulnerabilities.
 
-Read [the program rules](README.md), [the data format](FORMAT.md) and the relevant folder README. Match each filename to its record id. Accepted bounty metadata and the entry share an id. Retain rejected and cancelled records. Do not change a settled record or silently replace a signed link. Add a new link revision and allow seven days.
+Read [the program rules](README.md), [the data format](FORMAT.md) and the relevant folder README. Match each filename to its record id. Accepted bounty metadata and the entry share an id. Retain rejected and cancelled records. Do not change a settled record or silently replace a signed link. Add a new link revision and allow seven days. Correct a merged fund record or summary with [a new revision](funds/README.md#corrections).
 
 Run these offline checks before submitting:
 
 ```sh
 python3 scripts/validate.py
 python3 scripts/validate.py --examples
+python3 scripts/funds.py
+python3 scripts/funds.py --examples
 python3 -m unittest discover -s tests -v
 ```
 
-For a change to existing history, also run `python3 scripts/validate.py --base <full-base-commit-hash>`. CI runs this comparison on pull requests and pushes where a prior commit exists.
+For a change to existing history, also run `python3 scripts/validate.py --base <full-base-commit-hash>` and `python3 scripts/funds.py --base <full-base-commit-hash>`. CI runs these comparisons on pull requests and pushes where a prior commit exists. A fund record is final once it is merged, so a push to a working branch skips the second comparison.
 
 Maintainers check the CLA, ratings, the first complete report, duplicates and root causes, claim authorship, team exclusion, related-party disclosures, signed links and chain evidence. They review pool and program budgets together.
 
