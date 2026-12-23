@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "example": true,
+  "id": "EF-0002",
+  "fund": "ecosystem",
+  "kind": "expenditure",
+  "at": "2030-03-15T00:00:00Z",
+  "amount": "250000000000000000000",
+  "purpose": "Grant for an open-source library",
+  "related_party": false,
+  "relationship": null,
+  "sources": [
+    {
+      "record": "EF-0001",
+      "amount": "250000000000000000000"
+    }
+  ],
+  "transfer": null,
+  "conversion": null,
+  "expenditure": {
+    "category": "independent-developers",
+    "recipient": {
+      "type": "address",
+      "value": "example-library-account"
+    }
+  },
+  "evidence": [
+    "https://example.com/library"
+  ],
+  "note": null,
+  "cancelled": false
+}

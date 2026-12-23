@@ -111,9 +111,9 @@ def address(value, prefix, example=False):
     require(data[-7] & 15 == 0, "noncanonical address padding")
 
 
-def read_records(root, examples=False):
+def read_records(root, examples=False, kinds=KINDS):
     result = {}
-    for folder, kind in KINDS.items():
+    for folder, kind in kinds.items():
         records = {}
         schema = load(root / "schemas" / f"{kind}.schema.json")
         for path in sorted((root / folder).rglob("*.json")):
@@ -162,8 +162,8 @@ def binding_hold(data, config, entry, at):
 
 def validate_data(data, config, examples=False):
     pools = {p["id"]: p for p in config["pools"]}
-    require(len(pools) == 5 and set(pools) == {"security", "developer", "campaigns", "reserve", "community"},
-            "only the five program pools belong in the list")
+    require(len(pools) == 6 and set(pools) == {"security", "developer", "participation", "campaigns", "reserve",
+                                               "community"}, "only the six program pools belong in the list")
     programs, entries, bindings, bounties, statements, manifests = (data[k] for k in KINDS)
     identifiers = set()
     for folder, records in data.items():

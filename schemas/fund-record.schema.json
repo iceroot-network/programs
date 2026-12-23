@@ -1,0 +1,308 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iceroot-network/programs/schemas/fund-record.schema.json",
+  "title": "fund-record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "example",
+    "id",
+    "fund",
+    "kind",
+    "at",
+    "amount",
+    "purpose",
+    "related_party",
+    "relationship",
+    "sources",
+    "transfer",
+    "conversion",
+    "expenditure",
+    "evidence",
+    "note",
+    "cancelled"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "example": {
+      "type": "boolean"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^(DF|EF)-[0-9]{4,}(-([2-9]|[1-9][0-9]+))?(?![\\s\\S])"
+    },
+    "fund": {
+      "enum": [
+        "development",
+        "ecosystem"
+      ]
+    },
+    "kind": {
+      "enum": [
+        "transfer",
+        "conversion",
+        "expenditure"
+      ]
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "amount": {
+      "$ref": "#/$defs/amount"
+    },
+    "purpose": {
+      "$ref": "#/$defs/text"
+    },
+    "related_party": {
+      "type": "boolean"
+    },
+    "relationship": {
+      "enum": [
+        null,
+        "mono-labs",
+        "founder",
+        "shareholder",
+        "team-member",
+        "affiliate"
+      ]
+    },
+    "sources": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "record",
+          "amount"
+        ],
+        "properties": {
+          "record": {
+            "type": "string",
+            "pattern": "^(DF|EF)-[0-9]{4,}(?![\\s\\S])"
+          },
+          "amount": {
+            "$ref": "#/$defs/amount"
+          }
+        }
+      }
+    },
+    "transfer": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "transaction_id",
+            "height",
+            "fee",
+            "destination",
+            "recipients"
+          ],
+          "properties": {
+            "transaction_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "fee": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,39})(?![\\s\\S])"
+            },
+            "destination": {
+              "enum": [
+                "payee",
+                "exchange",
+                "mono-labs"
+              ]
+            },
+            "recipients": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 256,
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "address",
+                  "amount"
+                ],
+                "properties": {
+                  "address": {
+                    "$ref": "#/$defs/address"
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/amount"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "conversion": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "asset",
+            "amount_received"
+          ],
+          "properties": {
+            "asset": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]{1,11}(?![\\s\\S])"
+            },
+            "amount_received": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]{0,29})([.][0-9]{1,18})?(?![\\s\\S])"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "expenditure": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "category",
+            "recipient"
+          ],
+          "properties": {
+            "category": {
+              "type": "string",
+              "pattern": "^[a-z][a-z-]+(?![\\s\\S])"
+            },
+            "recipient": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "value"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "address",
+                    "organization",
+                    "group"
+                  ]
+                },
+                "value": {
+                  "$ref": "#/$defs/text"
+                }
+              },
+              "anyOf": [
+                {
+                  "properties": {
+                    "type": {
+                      "const": "address"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/address"
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "type": {
+                      "const": "organization"
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "type": {
+                      "const": "group"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/group"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 2000,
+        "pattern": "^https://[^\\s@]+(?![\\s\\S])"
+      }
+    },
+    "note": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/text"
+        }
+      ]
+    },
+    "cancelled": {
+      "type": "boolean"
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "pattern": "^[^@]*[^@\\s][^@]*(?![\\s\\S])"
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^(ice1[023456789acdefghjklmnpqrstuvwxyz]{58}|example-[a-z0-9-]+)(?![\\s\\S])"
+    },
+    "amount": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,39}(?![\\s\\S])"
+    },
+    "group": {
+      "enum": [
+        "founders",
+        "team-members",
+        "contractors",
+        "suppliers",
+        "public-authorities",
+        "independent-developers",
+        "researchers",
+        "community-members"
+      ]
+    }
+  }
+}

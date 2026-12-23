@@ -22,7 +22,7 @@
 ---
 
 > [!NOTE]
-> **Pre-mainnet status & no-sale commitment:** IceRoot has held no token sale and has sold no ROOT (a commitment, not something these records or the chain can prove). Pool addresses and mainnet dates are not published yet; `null` values in [config.json](config.json) mean unknown, not an address or launch announcement. The protocol does not enforce program spending rules. The [documentation site](https://docs.iceroot.com/programs/) reads this repository. The [explorer](https://scan.iceroot.com) shows a payout's memo, with the entry id and fingerprint, as plain text; linking it to the entry here is planned and not built yet, so look the id up in [entries/](entries/README.md) by hand.
+> **Pre-mainnet status and funding:** There is no ICO, presale or private sale, and no genesis ROOT is reserved for founders, shareholders or the team. Genesis allocations are not sold to fund Mono Labs; ROOT that the Development and Ecosystem Funds earn from block rewards may be sold to pay for their documented purposes. The pools pay in ROOT and do not sell it. Not selling genesis ROOT to finance Mono Labs is a commitment. Neither these records nor the chain can prove it, because a transfer on the chain does not show whether ROOT was sold elsewhere. Pool and fund addresses are not published yet, and the target date of mainnet can still change; `null` values in [config.json](config.json) and [funds/funds.json](funds/funds.json) mean unknown, not an address or launch announcement. The protocol does not enforce program or fund spending rules. The [documentation site](https://docs.iceroot.com/programs/) describes this repository. The [explorer](https://scan.iceroot.com) shows a payout's memo, with the entry id and fingerprint, as plain text; linking it to the entry here is planned and not built yet, so look the id up in [entries/](entries/README.md) by hand.
 
 > [!IMPORTANT]
 > **Found a security vulnerability?** [Report privately via GitHub Security Advisories](https://github.com/iceroot-network/.github/security/advisories/new) first. Private disclosure is required for security bounty eligibility — do not open public issues, claims, or payout records until the advisory is published.
@@ -33,33 +33,38 @@
 
 Entries record what each ROOT payout is for. Maintainers review entries; each covered pool's **2-of-3 multisig** approves and signs its payments. Automation proposes updates and prepares unsigned payment instructions only — it never holds keys or executes payments.
 
-Only these **five genesis pool accounts** follow this list:
+Mainnet genesis is planned with **six pool accounts**, and all six follow this list. The allocations are provisional until the mainnet genesis is sealed.
 
 | Pool | Genesis Allocation (ROOT) | Tracking Scope |
 | --- | ---: | --- |
-| **Security and bug bounty pool** | `30,000,000` | `SEC` security reports and `BUG` confirmed bugs |
-| **Developer ecosystem pool** | `15,000,000` | `DEV` accepted code, tests, documentation, and posted bounties |
-| **Ecosystem campaigns pool** | `10,000,000` | Approved ecosystem campaign programs |
-| **Long-term reserve pool** | `At least 10,000,000` | Long-term reserve plus unearned/unbound participation shares |
-| **Community and ambassadors pool** | `5,000,000` | Community and ambassador programs |
+| **Security and bug bounties pool** | `30,000,000` | `SEC` security reports and `BUG` confirmed bugs |
+| **Developer ecosystem pool** | `20,000,000` | `DEV` accepted code, tests, documentation, and posted bounties |
+| **Testnet and launch participation pool** | `20,000,000` | Testnet and launch participation. Founders and the team cannot take a share of it. The earning rules are not published yet |
+| **Ecosystem campaigns pool** | `10,000,000` | Approved ecosystem campaign programs. The detailed rules are not published yet |
+| **Long-term reserve pool** | `10,000,000` | Later programs. A program must be on this list before the pool pays for it. The detailed rules are not published yet |
+| **Community and ambassadors pool** | `10,000,000` | Community and ambassador programs. The plan is to pay the [community rewards](https://iceroot.com/community-rewards) from this pool. The detailed rules are not published yet |
 
-The team account and the Development and Ecosystem funds show balances and transfers on the explorer without program entries. The `10,000,000` ROOT testnet and launch participation pool has no pool account: earned shares are direct mainnet genesis allocations, and unearned or unbound shares move to the Long-term reserve (distribution rules are not decided yet, and this repository holds no participation records).
+The six allocations add up to the genesis supply of `100,000,000` ROOT. No genesis allocation is reserved for founders, shareholders or team members.
+
+Participation shares that are earned and bound before mainnet are credited to the participants at genesis. The rest of that pool stays in its own account and pays launch participation later. No program draws on it yet, and this repository holds no participation records.
+
+The Development Fund and the Ecosystem Fund are separate from the genesis pools. Each starts at zero and receives 5% of every block reward. The records of what they do with it live in [funds/](funds/README.md). Format available; records start after mainnet genesis.
 
 ---
 
 ## Security & Contribution Bounties
 
-Security reports and confirmed bugs draw from the **Security and bug bounty pool**; accepted code, documentation, and tests draw from the **Developer ecosystem pool**. Maintainers determine severity, tier, acceptance, and duplicates.
+Security reports and confirmed bugs draw from the **Security and bug bounties pool**; accepted code, documentation, and tests draw from the **Developer ecosystem pool**. Maintainers determine severity, tier, acceptance, and duplicates.
 
-The schedule below is **provisional** in ROOT. Maintainers review it quarterly and will finalize it once ROOT has an on-chain value. A review never reduces an earned reward. The rate is the one in effect when your report or pull request first arrives, using the earliest verified submission time in UTC. For security reports, that means the original private submission. A later close, merge, advisory publication, claim or claim edit cannot raise or lower that rate. Posted tasks keep their announced offer.
+The schedule below is **provisional** in ROOT. Maintainers review it quarterly. The final table is not published yet. A review never reduces an earned reward. The rate is the one in effect when your report or pull request first arrives, using the earliest verified submission time in UTC. For security reports, that means the original private submission. A later close, merge, advisory publication, claim or claim edit cannot raise or lower that rate. Posted tasks keep their announced offer.
 
 ### Security & Bug Rewards (`SEC` / `BUG`)
 
 | Severity / Category | Provisional Reward (ROOT) | Qualifying Scope |
 | --- | ---: | --- |
-| 🔴 **Security: Critical** | `50,000` | Unauthorized asset creation, theft, signature bypasses, or conflicting finalized blocks within stated fault bounds |
-| 🟠 **Security: High** | `12,500` | Network-wide halts, determinism failures, or signing something the user did not approve |
-| 🟡 **Security: Medium** | `2,500` | Inexpensive remote single-node crash or disclosure of private data other than keys |
+| 🔴 **Security: Critical** | `50,000` | Theft, creation or permanent freezing of assets, signature bypass, conflicting finality within the stated fault bounds, remote code execution or key theft |
+| 🟠 **Security: High** | `12,500` | Network-wide loss of production or finality within the fault bounds, temporary chain split, disagreement on block validity or signing something other than the approved action |
+| 🟡 **Security: Medium** | `2,500` | Remote crash of one node or indexer, disproportionate resource exhaustion, or disclosure of private data other than keys |
 | 🔵 **Security: Low** | `500` | Limited but demonstrated security effects |
 | 🟢 **Confirmed bug** | `250` | Confirmed reproducible bug with no security effect |
 | **Yearly cap (`SEC` + `BUG` shared)** | `750,000` | One shared pre-mainnet cap; yearly periods start at mainnet genesis |
@@ -108,8 +113,9 @@ After mainnet, approved rewards are paid manually once per month from each pool'
 | [bindings/](bindings/README.md) | Signed GitHub-to-testnet account links and mainnet binding evidence |
 | [statements/](statements/README.md) | Monthly statements containing separate unsigned transfer instructions |
 | [genesis/](genesis/README.md) | Manifests of program rewards allocated at mainnet genesis |
+| [funds/](funds/README.md) | Transfers, conversions, expenditures and summaries by quarter of the Development Fund and the Ecosystem Fund |
 | [schemas/](schemas/README.md) | Offline JSON Schemas validated without network access |
-| [scripts/](scripts) | Offline validator, record bot, and payment preparation tooling |
+| [scripts/](scripts) | Offline validators, record bot, and payment preparation tooling |
 | [tests/](tests) | Offline unit tests and isolated example fixtures |
 
 ---
@@ -148,6 +154,8 @@ Requires **Python 3.11 or later** with zero external packages, network access, o
 ```sh
 python3 scripts/validate.py
 python3 scripts/validate.py --examples
+python3 scripts/funds.py
+python3 scripts/funds.py --examples
 python3 -m unittest discover -s tests -v
 python3 scripts/bot.py --offline --month 2026-08 --output bot-output
 ```

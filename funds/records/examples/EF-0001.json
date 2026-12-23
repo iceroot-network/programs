@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "example": true,
+  "id": "EF-0001",
+  "fund": "ecosystem",
+  "kind": "transfer",
+  "at": "2030-03-15T00:00:00Z",
+  "amount": "250000000000000000000",
+  "purpose": "Grant for an open-source library",
+  "related_party": false,
+  "relationship": null,
+  "sources": [],
+  "transfer": {
+    "transaction_id": "2222222222222222222222222222222222222222222222222222222222222222",
+    "height": 151200,
+    "fee": "15000000000000000",
+    "destination": "payee",
+    "recipients": [
+      {
+        "address": "example-library-account",
+        "amount": "250000000000000000000"
+      }
+    ]
+  },
+  "conversion": null,
+  "expenditure": null,
+  "evidence": [],
+  "note": null,
+  "cancelled": false
+}

@@ -42,8 +42,12 @@ Its checked fingerprint and memo are in that file. Example strings are deliberat
 
 A monthly statement contains separate unsigned transfer instructions. Its `payment`, `amount`, `fingerprint`, `memo` and related-party flag exactly match the referenced entry. A payment appears in only one statement or genesis manifest. Proposed statements reserve their entries against duplication, but require a merged approval before export. Existing statements are never silently regenerated.
 
-Genesis credits have no payout transaction or payment memo. The manifest repeats the entry's recipients, amount, pool and payment fingerprint. Deduct each program pool's credited total from that pool's genesis allocation. These manifests cover program rewards only. They are not the complete chain genesis: participation, team allocations and the rest of the distribution belong in the genesis builder's full allocation list. Participation amounts and dates are not invented here.
+Genesis credits have no payout transaction or payment memo. The manifest repeats the entry's recipients, amount, pool and payment fingerprint. Deduct each program pool's credited total from that pool's genesis allocation. These manifests cover program rewards only. They are not the complete chain genesis: participation and the rest of the distribution belong in the genesis builder's full allocation list. Participation amounts and dates are not invented here.
 
 To hash a manifest, remove its `sha256` field, sort object keys, preserve array order, serialize compact JSON with literal UTF-8 characters and no whitespace or trailing newline, and hash those bytes with SHA-256. All numeric values here are integers or decimal strings. The `sha256` field is lowercase hex. This encoding is specified by `manifest_hash` in the validator and the worked example. A frozen manifest and settled records are immutable against the base revision in CI.
 
 The offline checks verify structure, arithmetic, recorded times and cross-references. They do not contact GitHub or the chain, prove relationship declarations, authenticate a reviewer, verify post-quantum signatures or prove finality. Those evidence checks are required during review. [BOT.md](BOT.md) describes what the public GitHub collector verifies and what still needs a reviewer.
+
+## Fund records
+
+The Development Fund and the Ecosystem Fund have separate records with ids that start with `DF-` or `EF-`. They use the encoding, base units and timestamps above and have no entry, fingerprint or payment memo. [funds/README.md](funds/README.md) defines them.
