@@ -132,7 +132,8 @@ class Settlement(unittest.TestCase):
         entry.update(fingerprint=fingerprint(entry), memo=memo(entry))
         self.data["entries"][entry["id"]] = entry
         self.data["bounties"][entry["id"]] = dict(self.data["bounties"]["DEV-0001"], id=entry["id"],
-            entry=entry["id"], github_user_id=entry["github_user_id"], source="https://example.com/other")
+            entry=entry["id"], github_user_id=entry["github_user_id"], source="https://example.com/other",
+            claim_url="https://example.com/other-claim")
         return entry
 
     def test_pending_change_isolated_until_reviewed_replacement(self):
@@ -194,7 +195,7 @@ class Settlement(unittest.TestCase):
         original = copy.deepcopy(march)
         other.update(status="approved", approval=approval)
         self.data["bounties"]["DEV-0003"] = dict(self.data["bounties"]["DEV-0001"], id="DEV-0003",
-            source="https://example.com/credit", amount="0", rating="credit", status="accepted", entry=None)
+            source="https://example.com/credit", claim_url="https://example.com/credit-claim", amount="0", rating="credit", status="accepted", entry=None)
         for _ in range(2):
             notes = []
             prepare_statement(self.data, self.config, "2030-03", "2030-04-03T00:37:00Z", notes)
@@ -249,7 +250,7 @@ class Settlement(unittest.TestCase):
             validate_data(self.data, self.config, True)
         february["earned_entries"].clear()
         self.data["bounties"]["DEV-0003"] = dict(self.data["bounties"]["DEV-0001"], id="DEV-0003",
-            source="https://example.com/credit", amount="0", rating="credit", entry=None)
+            source="https://example.com/credit", claim_url="https://example.com/credit-claim", amount="0", rating="credit", entry=None)
         february["credit_only"] = ["DEV-0003"]
         with self.assertRaisesRegex(Invalid, "before recording"):
             validate_data(self.data, self.config, True)

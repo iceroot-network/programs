@@ -313,7 +313,8 @@ class Statements(unittest.TestCase):
                      approval={"pull_request": "https://example.com/approval", "at": approved})
         entry["fingerprint"] = fingerprint(entry)
         entry["memo"] = memo(entry)
-        bounty.update(id=key, entry=key, source=f"https://example.com/c/{number}", recorded_at=earned)
+        bounty.update(id=key, entry=key, source=f"https://example.com/c/{number}", recorded_at=earned,
+                      claim_url=f"https://example.com/c/{number}/claim")
         self.data["entries"][key], self.data["bounties"][key] = entry, bounty
         return entry
 
@@ -393,7 +394,8 @@ class Genesis(unittest.TestCase):
         entry.update(id="DEV-0004", approval={"pull_request": "https://example.com/approval", "at": "2030-02-21T00:00:00Z"},
                      earned_at="2030-02-10T00:00:00Z", evidence=["https://example.com/c/4"])
         entry["fingerprint"], entry["memo"] = fingerprint(entry), memo(entry)
-        bounty.update(id="DEV-0004", entry="DEV-0004", source="https://example.com/c/4", recorded_at="2030-02-10T00:00:00Z")
+        bounty.update(id="DEV-0004", entry="DEV-0004", source="https://example.com/c/4", recorded_at="2030-02-10T00:00:00Z",
+                      claim_url="https://example.com/c/4/claim")
         self.data["entries"]["DEV-0004"], self.data["bounties"]["DEV-0004"] = entry, bounty
         deferred = []
         manifest = genesis_manifest(self.data, self.config, "GENESIS-MAINNET", "2030-02-20T00:00:00Z", deferred, True)
