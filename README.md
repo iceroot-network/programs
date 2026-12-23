@@ -62,9 +62,9 @@ The schedule below is **provisional** in ROOT. Maintainers review it quarterly. 
 
 | Severity / Category | Provisional Reward (ROOT) | Qualifying Scope |
 | --- | ---: | --- |
-| 🔴 **Security: Critical** | `50,000` | Unauthorized asset creation, theft, signature bypasses, or conflicting finalized blocks within stated fault bounds |
-| 🟠 **Security: High** | `12,500` | Network-wide halts, determinism failures, or signing something the user did not approve |
-| 🟡 **Security: Medium** | `2,500` | Inexpensive remote single-node crash or disclosure of private data other than keys |
+| 🔴 **Security: Critical** | `50,000` | Theft, creation or permanent freezing of assets, signature bypass, conflicting finality within the stated fault bounds, remote code execution or key theft |
+| 🟠 **Security: High** | `12,500` | Network-wide loss of production or finality within the fault bounds, temporary chain split, disagreement on block validity or signing something other than the approved action |
+| 🟡 **Security: Medium** | `2,500` | Remote crash of one node or indexer, disproportionate resource exhaustion, or disclosure of private data other than keys |
 | 🔵 **Security: Low** | `500` | Limited but demonstrated security effects |
 | 🟢 **Confirmed bug** | `250` | Confirmed reproducible bug with no security effect |
 | **Yearly cap (`SEC` + `BUG` shared)** | `750,000` | One shared pre-mainnet cap; yearly periods start at mainnet genesis |
