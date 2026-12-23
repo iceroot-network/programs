@@ -107,7 +107,7 @@ Never publish the name, contact details, country or account number of a private 
 | `audits-reviews` | Independent audits and technical reviews |
 | `maintenance` | Software maintenance |
 | `legal-accounting-administration` | Legal, accounting and administrative costs connected with IceRoot |
-| `other` | Other costs of maintaining and developing the network |
+| `other` | Other costs that benefit IceRoot, directly or indirectly |
 
 | Ecosystem Fund | Covers |
 | --- | --- |

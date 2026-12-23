@@ -22,7 +22,7 @@
 ---
 
 > [!NOTE]
-> **Pre-mainnet status and funding:** There is no ICO, presale or private sale, and no genesis ROOT is reserved for founders, shareholders or the team. Genesis allocations are not sold to fund Mono Labs; ROOT that the Development and Ecosystem Funds earn from block rewards may be sold to pay for their documented purposes. Not selling genesis ROOT to finance Mono Labs is a commitment. Neither these records nor the chain can prove it, because a transfer on the chain does not show whether ROOT was sold elsewhere. Pool and fund addresses are not published yet, and the target date of mainnet can still change; `null` values in [config.json](config.json) and [funds/funds.json](funds/funds.json) mean unknown, not an address or launch announcement. The protocol does not enforce program or fund spending rules. The [documentation site](https://docs.iceroot.com/programs/) describes this repository. The [explorer](https://scan.iceroot.com) shows a payout's memo, with the entry id and fingerprint, as plain text; linking it to the entry here is planned and not built yet, so look the id up in [entries/](entries/README.md) by hand.
+> **Pre-mainnet status and funding:** There is no ICO, presale or private sale, and no genesis ROOT is reserved for founders, shareholders or the team. Genesis allocations are not sold to fund Mono Labs; ROOT that the Development and Ecosystem Funds earn from block rewards may be sold to pay for their documented purposes. The pools pay in ROOT and do not sell it. Not selling genesis ROOT to finance Mono Labs is a commitment. Neither these records nor the chain can prove it, because a transfer on the chain does not show whether ROOT was sold elsewhere. Pool and fund addresses are not published yet, and the target date of mainnet can still change; `null` values in [config.json](config.json) and [funds/funds.json](funds/funds.json) mean unknown, not an address or launch announcement. The protocol does not enforce program or fund spending rules. The [documentation site](https://docs.iceroot.com/programs/) describes this repository. The [explorer](https://scan.iceroot.com) shows a payout's memo, with the entry id and fingerprint, as plain text; linking it to the entry here is planned and not built yet, so look the id up in [entries/](entries/README.md) by hand.
 
 > [!IMPORTANT]
 > **Found a security vulnerability?** [Report privately via GitHub Security Advisories](https://github.com/iceroot-network/.github/security/advisories/new) first. Private disclosure is required for security bounty eligibility — do not open public issues, claims, or payout records until the advisory is published.
@@ -39,10 +39,10 @@ Mainnet genesis is planned with **six pool accounts**, and all six follow this l
 | --- | ---: | --- |
 | **Security and bug bounties pool** | `30,000,000` | `SEC` security reports and `BUG` confirmed bugs |
 | **Developer ecosystem pool** | `20,000,000` | `DEV` accepted code, tests, documentation, and posted bounties |
-| **Testnet and launch participation pool** | `20,000,000` | Testnet and launch participation. The earning rules are not published yet |
+| **Testnet and launch participation pool** | `20,000,000` | Testnet and launch participation. Founders and the team cannot take a share of it. The earning rules are not published yet |
 | **Ecosystem campaigns pool** | `10,000,000` | Approved ecosystem campaign programs. The detailed rules are not published yet |
 | **Long-term reserve pool** | `10,000,000` | Later programs. A program must be on this list before the pool pays for it. The detailed rules are not published yet |
-| **Community and ambassadors pool** | `10,000,000` | Community and ambassador programs. The detailed rules are not published yet |
+| **Community and ambassadors pool** | `10,000,000` | Community and ambassador programs. The plan is to pay the [community rewards](https://iceroot.com/community-rewards) from this pool. The detailed rules are not published yet |
 
 The six allocations add up to the genesis supply of `100,000,000` ROOT. No genesis allocation is reserved for founders, shareholders or team members.
 
