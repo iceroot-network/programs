@@ -8,7 +8,7 @@
   "amount": "500000000000000000000",
   "earned_at": "2026-12-15T06:42:51Z",
   "budget_period": "pre-mainnet",
-  "status": "proposed",
+  "status": "earned",
   "related_party": false,
   "relationship": null,
   "evidence": [
@@ -19,6 +19,9 @@
   "payment": null,
   "fingerprint": null,
   "memo": null,
-  "approval": null,
+  "approval": {
+    "pull_request": "https://github.com/iceroot-network/programs/pull/41",
+    "at": "2026-12-15T21:28:17Z"
+  },
   "receipt": null
 }
