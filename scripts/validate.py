@@ -281,10 +281,14 @@ def validate_data(data, config, examples=False):
         limit = pools[pool]["bounty_yearly_cap"]
         require(limit is None or total <= int(limit), f"{pool} {period}: shared yearly bounty cap exceeded")
 
-    sources = set()
+    sources, claims = set(), set()
     for bounty in bounties.values():
         require(bounty["source"] not in sources, "source has more than one bounty record")
         sources.add(bounty["source"])
+        if bounty["claim_url"]:
+            claim = bounty["claim_url"].lower()
+            require(claim not in claims, "claim comment has more than one bounty record")
+            claims.add(claim)
         require(bounty["related_party"] == bool(bounty["relationship"] and bounty["relationship"].strip()),
                 "bounty related-party disclosure missing")
         rating = bounty["rating"]
@@ -422,6 +426,7 @@ def validate(root, examples=False):
 def history(root, base, data):
     require(re.fullmatch(r"[0-9a-f]{40}", base) is not None, "base must be a full commit hash")
     paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", base], cwd=root, text=True).splitlines()
+    rated, approved = {}, set()
     for path in paths:
         parts = Path(path).parts
         if len(parts) != 2 or parts[0] not in KINDS or not path.endswith(".json"):
@@ -443,6 +448,7 @@ def history(root, base, data):
             require(old["source"] == current["source"] and old["github_user_id"] == current["github_user_id"],
                     "bounty id reused for different work or recipient")
             require(old["rate_basis_at"] == current["rate_basis_at"], "bounty rate basis changed")
+            rated[old["id"]] = old
         if parts[0] == "entries":
             if old["status"] == "cancelled":
                 require(current == old, "cancelled entry changed")
@@ -450,6 +456,15 @@ def history(root, base, data):
                 require(old["budget_period"] == current["budget_period"], "approved budget reservation changed")
             for key in ("program", "github_user_id", "earned_at"):
                 require(old[key] == current[key], "entry id reused")
+            if old["approval"]:
+                require(old["amount"] == current["amount"], f"approved reward changed: {old['id']}; withdraw its approval first")
+                if current["status"] != "cancelled":
+                    approved.add(old["id"])
+    # An approved reward keeps its terms. A correction first withdraws the approval, in a change of its own.
+    for key in approved & rated.keys():
+        for field in ("kind", "rating", "amount", "claim_url", "entry"):
+            require(rated[key][field] == data["bounties"][key][field],
+                    f"approved reward changed: {key}; withdraw its approval first")
 
 
 def main():

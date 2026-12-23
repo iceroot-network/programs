@@ -9,7 +9,7 @@
   "rating": "tier-3",
   "amount": "250000000000000000000",
   "status": "accepted",
-  "claim_url": "https://example.com/claim",
+  "claim_url": "https://example.com/claim/2",
   "rating_evidence": "https://example.com/rating",
   "related_party": true,
   "relationship": "Example project affiliated with the team",

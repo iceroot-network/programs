@@ -354,6 +354,75 @@ class Records(unittest.TestCase):
             with self.assertRaisesRegex(Invalid, "settled record changed"):
                 history(REPO, "a" * 40, self.data)
 
+    def approved_reward(self, change, *, approval=True):
+        """An accepted bounty and its entry on the base, then `change(bounty, entry)`, then the history check."""
+        bounty, entry = self.data["bounties"]["DEV-0001"], self.entry
+        entry["approval"] = {"pull_request": "https://example.com/approval", "at": "2026-09-01T00:00:00Z"} if approval else None
+        base = {f"bounties/{bounty['id']}.json": json.dumps(bounty), f"entries/{entry['id']}.json": json.dumps(entry)}
+        change(bounty, entry)
+        with patch("validate.subprocess.check_output", side_effect=["\n".join(base) + "\n", *base.values()]):
+            history(REPO, "a" * 40, self.data)
+
+    def test_history_keeps_the_terms_of_an_approved_reward(self):
+        def price(bounty, entry):
+            bounty.update(rating="tier-1", amount=str(5000 * ROOT))
+            entry["amount"] = bounty["amount"]
+
+        def price_and_withdraw(bounty, entry):
+            price(bounty, entry)
+            entry["approval"] = None
+
+        def drop_the_bounty(bounty, entry):
+            bounty.update(status="rejected", entry=None)
+
+        original = copy.deepcopy(self.data)
+        for change in (price, price_and_withdraw, drop_the_bounty,
+                       lambda bounty, entry: bounty.update(rating="posted"),
+                       lambda bounty, entry: bounty.update(kind="bug", rating="bug"),
+                       lambda bounty, entry: bounty.update(claim_url="https://example.com/another-claim"),
+                       lambda bounty, entry: entry.update(amount=str(1 * ROOT))):
+            with self.subTest(change=change):
+                self.data.clear()
+                self.data.update(copy.deepcopy(original))
+                self.entry = self.data["entries"]["DEV-0001"]
+                with self.assertRaisesRegex(Invalid, "approved reward changed"):
+                    self.approved_reward(change)
+
+    def test_history_lets_an_approved_reward_move_on(self):
+        def cancel(bounty, entry):
+            bounty.update(status="rejected", entry=None)
+            entry.update(status="cancelled")
+
+        original = copy.deepcopy(self.data)
+        for name, change, approval in (
+                ("unchanged", lambda bounty, entry: None, True),
+                ("approval withdrawn", lambda bounty, entry: entry.update(approval=None, status="proposed"), True),
+                ("cancelled", cancel, True),
+                ("rated again before its approval", lambda bounty, entry: (
+                    bounty.update(rating="tier-1", amount=str(5000 * ROOT)), entry.update(amount=str(5000 * ROOT))), False)):
+            with self.subTest(name):
+                self.data.clear()
+                self.data.update(copy.deepcopy(original))
+                self.entry = self.data["entries"]["DEV-0001"]
+                self.approved_reward(change, approval=approval)
+
+    def test_one_claim_comment_backs_one_bounty(self):
+        first = self.data["bounties"]["DEV-0001"]
+        first["claim_url"] = "https://github.com/iceroot-network/programs/issues/1#issuecomment-100"
+        second = copy.deepcopy(first)
+        second.update(id="DEV-0999", source="https://github.com/iceroot-network/programs/issues/2", status="rejected",
+                      rating="none", amount="0", entry=None)
+        self.data["bounties"]["DEV-0999"] = second
+        for link in (first["claim_url"], "https://github.com/IceRoot-Network/Programs/issues/1#issuecomment-100"):
+            with self.subTest(link):
+                second["claim_url"] = link
+                with self.assertRaisesRegex(Invalid, "claim comment has more than one bounty record"):
+                    validate_data(self.data, self.config, True)
+        for link in ("https://github.com/iceroot-network/programs/issues/2#issuecomment-101", None):
+            with self.subTest(link):
+                second["claim_url"] = link
+                validate_data(self.data, self.config, True)
+
     def test_history_link_change_needs_new_revision(self):
         old = copy.deepcopy(self.binding)
         self.binding["testnet_address"] = "example-changed-account"
