@@ -16,8 +16,8 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from schema import Invalid, check, instant, load, loads, require
-from validate import (ROOT, binding_hold, budget_period, mainnet_live, month_end, rates_at, recognition_month,
-                      reserved_for_statement, validate, validate_data)
+from validate import (ROOT, binding_hold, budget_period, github_url, mainnet_live, month_end, rates_at,
+                      recognition_month, reserved_for_statement, validate, validate_data)
 
 LABELS = {"bounty: critical": "critical", "bounty: high": "high", "bounty: medium": "medium", "bounty: low": "low",
           "bounty: confirmed bug": "bug", "bounty: tier 1": "tier-1", "bounty: tier 2": "tier-2",
@@ -180,7 +180,8 @@ def next_id(data, program):
 def review_item(api, repo, issue, comments, events, data, config, notes=None):
     """Verify the source once, without allocating an id or reserving a cap."""
     source = issue["html_url"]
-    if any(b["source"] == source for b in data["bounties"].values()):
+    comparable = github_url(source)
+    if any(github_url(b["source"]) == comparable for b in data["bounties"].values()):
         return
     maintainers = config["maintainer_ids"]
     declared = [label["name"] for label in issue["labels"] if label["name"] in LABELS]
@@ -257,10 +258,13 @@ def propose_item(api, repo, issue, comments, events, data, config, notes=None):
 
 def reserve_item(record, repo, number, data, config, notes):
     source, kind, when = record["source"], record["kind"], record["recorded_at"]
-    if any(b["source"] == source for b in data["bounties"].values()):
+    comparable = github_url(source)
+    if any(github_url(b["source"]) == comparable for b in data["bounties"].values()):
         return
-    require(all(b["claim_url"] != record["claim_url"] for b in data["bounties"].values()),
-            "claim comment already recorded for another source")
+    if record["claim_url"]:
+        claim = github_url(record["claim_url"])
+        require(all(not b["claim_url"] or github_url(b["claim_url"]) != claim for b in data["bounties"].values()),
+                "claim comment already recorded for another source")
     program = {"security": "SEC", "bug": "BUG", "contribution": "DEV"}[kind]
     key = next_id(data, program)
     payable = int(record["amount"]) and record["status"] == "accepted"
@@ -300,11 +304,14 @@ def reserve_item(record, repo, number, data, config, notes):
 def collect_links(comments, data, notes=None, *, config=None, schema=None):
     """Append account history in public post order, independently of claim traversal."""
     staged = defaultdict(list)
-    seen = {b["post_url"] for b in data["bindings"].values()}
+    seen = {github_url(b["post_url"]) for b in data["bindings"].values()}
     for comment in comments:
         try:
             payload = command(comment, "/bounty link")
-            if payload is None or comment["html_url"] in seen:
+            if payload is None:
+                continue
+            post_url = github_url(comment["html_url"])
+            if post_url in seen:
                 continue
             require(set(payload) == {"testnet_address", "signed_at", "message", "public_key", "signature"},
                     "unknown or missing link fields")
@@ -313,7 +320,7 @@ def collect_links(comments, data, notes=None, *, config=None, schema=None):
             require(type(uid) is int and uid > 0, "missing numeric link author")
             require(instant(payload["signed_at"]) <= instant(posted), "signed time is after publication")
             staged[uid, posted].append((comment, payload))
-            seen.add(comment["html_url"])
+            seen.add(post_url)
         except (Invalid, KeyError, TypeError) as error:
             if notes is not None:
                 notes.append(f"comment {comment.get('id', '?')}: {error}")
