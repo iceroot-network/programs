@@ -218,8 +218,9 @@ class Bot(unittest.TestCase):
 
     def test_welcome_notification_covers_first_timer_and_first_time_contributor(self):
         class WelcomeAPI:
-            def __init__(self, association):
+            def __init__(self, association, issue):
                 self.association = association
+                self.issue = issue
 
             def pages(self, path, **query):
                 if path == "/orgs/iceroot-network/repos":
@@ -231,8 +232,7 @@ class Bot(unittest.TestCase):
 
         for association, expected in (("FIRST_TIMER", 1), ("FIRST_TIME_CONTRIBUTOR", 1), ("NONE", 0)):
             with self.subTest(author_association=association):
-                api = WelcomeAPI(association)
-                api.issue = self.issue
+                api = WelcomeAPI(association, self.issue)
                 notifications = []
                 scan(api, copy.deepcopy(self.data), self.config, {}, notifications)
                 self.assertEqual(len(notifications), expected)
