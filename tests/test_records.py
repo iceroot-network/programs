@@ -283,6 +283,30 @@ class Records(unittest.TestCase):
         self.binding["revoked_at"] = "2030-03-01T00:00:01Z"
         validate_data(self.data, self.config, True)
 
+    def test_a_link_that_failed_its_review_holds_nothing_from_then_on(self):
+        change = dict(self.binding, id="LINK-9999999999-0002", previous=self.binding["id"], status="pending",
+                      posted_at="2030-02-25T00:00:00Z", effective_at="2030-03-04T00:00:00Z",
+                      post_url="https://example.com/change", verification=None, mainnet=None)
+        self.data["bindings"][change["id"]] = change
+        pay = lambda at: binding_at(self.binding, 9999999999, at, self.data["bindings"], self.config)
+        with self.assertRaisesRegex(Invalid, "newer account link"):
+            pay("2030-04-01T00:00:00Z")
+        change.update(status="revoked", revoked_at="2030-02-26T00:00:00Z")
+        validate_data(self.data, self.config, True)
+        pay("2030-02-26T00:00:00Z")
+        with self.assertRaisesRegex(Invalid, "newer account link"):
+            pay("2030-02-25T23:59:59Z")
+        with self.assertRaisesRegex(Invalid, "not verified"):
+            binding_at(change, 9999999999, "2030-04-01T00:00:00Z", self.data["bindings"], self.config)
+        # A link that was verified before it was revoked replaced the older one, so it still holds it.
+        change["verification"] = {"evidence": "https://example.com/verification", "at": "2030-02-25T12:00:00Z"}
+        with self.assertRaisesRegex(Invalid, "newer account link"):
+            pay("2030-04-01T00:00:00Z")
+        change.update(verification=None, revoked_at=None)
+        self.invalid("valid revocation time")
+        change.update(revoked_at="2030-02-26T00:00:00Z", mainnet=self.binding["mainnet"])
+        self.invalid("failed its review")
+
     def test_frozen_genesis_rechecks_pending_links(self):
         self.data["statements"].clear()
         change = dict(self.binding, id="LINK-9999999999-0002", previous=self.binding["id"], status="pending",
@@ -422,6 +446,22 @@ class Records(unittest.TestCase):
             with self.subTest(link):
                 second["claim_url"] = link
                 validate_data(self.data, self.config, True)
+
+    def test_history_keeps_the_result_of_a_link_review(self):
+        def after(old, **change):
+            self.data["bindings"][old["id"]] = dict(old, **change)
+            with patch("validate.subprocess.check_output", side_effect=[f"bindings/{old['id']}.json\n", json.dumps(old)]):
+                history(REPO, "a" * 40, self.data)
+
+        verified = copy.deepcopy(self.binding)
+        pending = dict(verified, status="pending", verification=None, mainnet=None)
+        failed = dict(pending, status="revoked", revoked_at="2030-01-02T00:00:00Z")
+        after(pending, status="revoked", revoked_at="2030-01-02T00:00:00Z")
+        after(verified, status="revoked", revoked_at="2030-02-01T00:00:00Z")
+        with self.assertRaisesRegex(Invalid, "keeps its verification evidence"):
+            after(verified, status="revoked", revoked_at="2030-02-01T00:00:00Z", verification=None, mainnet=None)
+        with self.assertRaisesRegex(Invalid, "stays revoked"):
+            after(failed, status="pending", revoked_at=None)
 
     def test_history_link_change_needs_new_revision(self):
         old = copy.deepcopy(self.binding)

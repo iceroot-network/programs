@@ -16,8 +16,8 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from schema import Invalid, check, instant, load, loads, require
-from validate import (ROOT, binding_hold, budget_period, mainnet_live, month_end, rates_at, recognition_month,
-                      reserved_for_statement, validate, validate_data)
+from validate import (ROOT, binding_hold, budget_period, failed_review, mainnet_live, month_end, rates_at,
+                      recognition_month, reserved_for_statement, validate, validate_data)
 
 LABELS = {"bounty: critical": "critical", "bounty: high": "high", "bounty: medium": "medium", "bounty: low": "low",
           "bounty: confirmed bug": "bug", "bounty: tier 1": "tier-1", "bounty: tier 2": "tier-2",
@@ -82,6 +82,7 @@ def trusted_label(issue, events, label, maintainers):
 # schema maximum: message 2,000, public key 8,192 and signature 16,384 characters, about 27 KB, plus
 # JSON escaping. Anything longer than this is not a command and is never handed to the parser.
 MAX_COMMAND_CHARS = 40 * 1024
+LINK_FIELDS = {"testnet_address", "signed_at", "message", "public_key", "signature"}
 
 
 def comment_body(comment):
@@ -306,8 +307,7 @@ def collect_links(comments, data, notes=None, *, config=None, schema=None):
             payload = command(comment, "/bounty link")
             if payload is None or comment["html_url"] in seen:
                 continue
-            require(set(payload) == {"testnet_address", "signed_at", "message", "public_key", "signature"},
-                    "unknown or missing link fields")
+            require(set(payload) == LINK_FIELDS, "unknown or missing link fields")
             require(comment["created_at"] == comment["updated_at"], "edited link post requires a new post")
             uid, posted = comment["user"]["id"], comment["created_at"]
             require(type(uid) is int and uid > 0, "missing numeric link author")
@@ -328,6 +328,12 @@ def collect_links(comments, data, notes=None, *, config=None, schema=None):
                     notes.append(f"{comment['html_url']}: conflicting link time, review account history")
             continue
         comment, payload = posts[0]
+        # The same signed link again, for example on the claimant's next item, changes nothing and must not
+        # restart the wait. Neither does a repeat of a link that already failed its review.
+        current = max((b for b in previous if not failed_review(b)), key=lambda b: b["posted_at"], default=None)
+        known = [b for b in previous if failed_review(b) or (b is current and b["status"] != "revoked")]
+        if any(all(b[field] == payload[field] for field in LINK_FIELDS) for b in known):
+            continue
         number = max((int(b["id"].split("-")[-1]) for b in previous), default=0) + 1
         key = f"LINK-{uid}-{number:04d}"
         try:

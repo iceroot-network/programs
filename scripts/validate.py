@@ -134,6 +134,11 @@ def read_records(root, examples=False, kinds=KINDS):
     return result
 
 
+def failed_review(binding):
+    """Whether a reviewer turned this link down: it never was a verified link of its author."""
+    return binding["status"] == "revoked" and binding["verification"] is None
+
+
 def binding_at(binding, user, at, bindings, config):
     when = instant(at)
     require(binding["github_user_id"] == user, "binding belongs to another GitHub account")
@@ -145,6 +150,8 @@ def binding_at(binding, user, at, bindings, config):
     require(binding["mainnet"] is not None, "mainnet binding missing")
     require(instant(binding["mainnet"]["at"]) <= when, "binding transaction is later than payment")
     for other in bindings.values():
+        if failed_review(other) and instant(other["revoked_at"]) <= when:
+            continue
         if other["github_user_id"] == user and instant(binding["posted_at"]) < instant(other["posted_at"]) <= when:
             raise Invalid("a newer account link requires review before payment")
     if config["binding_deadline"]:
@@ -195,7 +202,9 @@ def validate_data(data, config, examples=False):
         expected = (f"IceRoot GitHub link v1\nGitHub user id: {binding['github_user_id']}\n"
                     f"Account: {binding['testnet_address']}\nDate: {binding['signed_at']}")
         require(binding["message"] == expected, "signed message does not match binding details")
-        if binding["status"] in {"verified", "revoked"}:
+        if failed_review(binding):
+            require(binding["mainnet"] is None, "a link that failed its review has no binding transaction")
+        elif binding["status"] in {"verified", "revoked"}:
             require(binding["verification"] is not None, "verified binding needs verification evidence")
             require(instant(binding["verification"]["at"]) >= instant(binding["posted_at"]), "verification predates post")
         if binding["status"] == "revoked":
@@ -447,6 +456,9 @@ def history(root, base, data):
         if parts[0] == "bindings":
             for key in old.keys() - {"status", "verification", "mainnet", "revoked_at"}:
                 require(old[key] == current[key], "changed link requires a new record and seven-day wait")
+            require(old["verification"] is None or current["verification"] is not None,
+                    "a verified link keeps its verification evidence")
+            require(not failed_review(old) or failed_review(current), "a link that failed its review stays revoked")
         # A frozen manifest without credits settles nothing, so a mistaken freeze can be corrected.
         empty_manifest = parts[0] == "genesis" and not old.get("credits")
         if old.get("status") in {"paid", "credited", "frozen"} and not empty_manifest:
