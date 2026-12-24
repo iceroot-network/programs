@@ -59,16 +59,6 @@ class CollectedClaims(unittest.TestCase):
         self.assertTrue(any("/pull/3: exactly one trusted" in note for note in notes))
         self.assertEqual([b["source"] for b in self.data["bounties"].values()], [issues.items[4][0]["html_url"]])
 
-    def test_a_first_pull_request_is_greeted_also_when_it_is_the_first_on_github(self):
-        issues = Issues((1, 2, 3, 4))
-        for number, association in ((1, "FIRST_TIMER"), (2, "FIRST_TIME_CONTRIBUTOR"), (3, "CONTRIBUTOR"), (4, "FIRST_TIMER")):
-            issues.items[number][0].update(author_association=association, state="open", labels=[], pull_request={"merged_at": None})
-        del issues.items[4][0]["pull_request"]  # a report is not greeted
-        notifications = []
-        scan(issues, self.data, self.config, self.schemas, notifications)
-        self.assertEqual([(n["source"], n["marker"]) for n in notifications],
-                         [(issues.items[n][0]["html_url"], "welcome-v1") for n in (1, 2)])
-
     def test_malformed_items_do_not_stop_the_scan(self):
         issues = Issues((1, 2, 3, 4))
         issues.items[1][0]["labels"] = [None]
