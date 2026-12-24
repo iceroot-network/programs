@@ -16,6 +16,8 @@ from schema import Invalid, check, instant, load, require
 ROOT = 10**18
 KINDS = {"programs": "program", "entries": "entry", "bindings": "binding",
          "bounties": "bounty", "statements": "statement", "genesis": "genesis"}
+# The entry states that count as an earning; proposed, queued and cancelled entries do not.
+EARNED = {"earned", "bound", "approved", "paid", "credited"}
 RATES = {"critical": 50000, "high": 12500, "medium": 2500, "low": 500,
          "bug": 250, "tier-1": 2500, "tier-2": 1000, "tier-3": 250,
          "credit": 0, "none": 0}
@@ -263,7 +265,7 @@ def validate_data(data, config, examples=False):
                     f"{key}: unbound entry cannot carry payment metadata")
         if entry["status"] in {"bound", "approved", "paid", "credited"}:
             require(entry["payment"] is not None, f"{key}: payable entry has no payment")
-        if entry["status"] in {"earned", "bound", "approved", "paid", "credited"}:
+        if entry["status"] in EARNED:
             require(entry["approval"] is not None, f"{key}: approval evidence required")
             require(instant(entry["approval"]["at"]) >= instant(entry["earned_at"]), f"{key}: approval predates earning")
         if entry["status"] == "paid":
@@ -368,6 +370,9 @@ def validate_data(data, config, examples=False):
             listed.add(key)
             require(entries[key]["approval"] is not None and recognition_month(entries[key]) <= statement["month"],
                     "earned entry belongs to a later statement month")
+            # An approved statement keeps its list, also when an entry is cancelled afterwards.
+            require(statement["status"] != "proposed" or entries[key]["status"] in EARNED,
+                    f"open statement lists an entry that is not an earning: {key}")
         for key in statement["credit_only"]:
             require(key in bounties and bounties[key]["status"] == "accepted" and int(bounties[key]["amount"]) == 0,
                     "invalid credit-only item")
@@ -426,7 +431,7 @@ def validate(root, examples=False):
 def history(root, base, data):
     require(re.fullmatch(r"[0-9a-f]{40}", base) is not None, "base must be a full commit hash")
     paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", base], cwd=root, text=True).splitlines()
-    rated, approved = {}, set()
+    rated, approved, closed = {}, set(), set()
     for path in paths:
         parts = Path(path).parts
         if len(parts) != 2 or parts[0] not in KINDS or not path.endswith(".json"):
@@ -434,6 +439,8 @@ def history(root, base, data):
         old = json.loads(subprocess.check_output(["git", "show", f"{base}:{path}"], cwd=root, text=True))
         current = data[parts[0]].get(old["id"])
         require(current is not None, f"historical id removed: {old['id']}; retain cancelled records")
+        if parts[0] == "statements" and old["status"] != "proposed":
+            closed.add(old["id"])
         if parts[0] == "statements" and old["status"] == "approved":
             for key in ("earned_entries", "credit_only"):
                 require(old[key] == current[key], "approved recognition changed, use a later statement")
@@ -460,6 +467,12 @@ def history(root, base, data):
                 require(old["amount"] == current["amount"], f"approved reward changed: {old['id']}; withdraw its approval first")
                 if current["status"] != "cancelled":
                     approved.add(old["id"])
+    # At its approval a statement lists earnings only.
+    for statement in data["statements"].values():
+        if statement["status"] != "proposed" and statement["id"] not in closed:
+            for key in statement["earned_entries"]:
+                require(data["entries"][key]["status"] in EARNED,
+                        f"approved statement lists an entry that is not an earning: {key}")
     # An approved reward keeps its terms. A correction first withdraws the approval, in a change of its own.
     for key in approved & rated.keys():
         for field in ("kind", "rating", "amount", "claim_url", "entry"):
