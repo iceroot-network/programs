@@ -363,7 +363,8 @@ def scan(api, data, config, schemas, notifications=None):
                 if issue.get("user") is None:
                     issue = dict(issue, user={"id": None})
                 if (notifications is not None and "pull_request" in issue and issue.get("state") == "open"
-                        and issue.get("author_association") == "FIRST_TIME_CONTRIBUTOR"):
+                        # GitHub's word for a first pull request anywhere, and for the first one in this repository
+                        and issue.get("author_association") in ("FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR")):
                     notifications.append({"source": source, "marker": "welcome-v1",
                         "body": "Contribution rewards follow https://github.com/iceroot-network/programs. Read the claim and signed account-link steps before requesting a reward.", "label": None})
                 if not any(label["name"].startswith("bounty:") for label in issue["labels"]):
