@@ -40,7 +40,7 @@ Its checked fingerprint and memo are in that file. Example strings are deliberat
 
 ## Statements and genesis
 
-A monthly statement contains separate unsigned transfer instructions. Its `payment`, `amount`, `fingerprint`, `memo` and related-party flag exactly match the referenced entry. A payment appears in only one statement or genesis manifest. Proposed statements reserve their entries against duplication, but require a merged approval before export. Existing statements are never silently regenerated.
+A monthly statement contains separate unsigned transfer instructions. Its `payment`, `amount`, `fingerprint`, `memo` and related-party flag exactly match the referenced entry. A payment appears in only one statement or genesis manifest. Proposed statements reserve their entries against duplication, but require a merged approval before export. A proposed statement, and every statement at its approval, lists only entries that are earnings: a proposed, queued or cancelled entry is refused. An approved statement keeps its list, also when an entry is cancelled afterwards. Existing statements are never silently regenerated.
 
 Genesis credits have no payout transaction or payment memo. The manifest repeats the entry's recipients, amount, pool and payment fingerprint. Deduct each program pool's credited total from that pool's genesis allocation. These manifests cover program rewards only. They are not the complete chain genesis: participation and the rest of the distribution belong in the genesis builder's full allocation list. Participation amounts and dates are not invented here.
 
