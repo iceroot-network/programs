@@ -216,6 +216,30 @@ class Bot(unittest.TestCase):
     def test_notifications_are_read_only_without_token(self):
         self.assertEqual(notify_sources(GitHub(), [{"source": "unused"}]), 0)
 
+    def test_welcome_notification_covers_first_timer_and_first_time_contributor(self):
+        class WelcomeAPI:
+            def __init__(self, association):
+                self.association = association
+
+            def pages(self, path, **query):
+                if path == "/orgs/iceroot-network/repos":
+                    return [{"full_name": "iceroot-network/example", "private": False,
+                             "archived": False, "fork": False}]
+                issue = dict(self.issue, state="open", labels=[], pull_request={},
+                             author_association=self.association)
+                return [issue]
+
+        for association, expected in (("FIRST_TIMER", 1), ("FIRST_TIME_CONTRIBUTOR", 1), ("NONE", 0)):
+            with self.subTest(author_association=association):
+                api = WelcomeAPI(association)
+                api.issue = self.issue
+                notifications = []
+                scan(api, copy.deepcopy(self.data), self.config, {}, notifications)
+                self.assertEqual(len(notifications), expected)
+                if expected:
+                    self.assertEqual(notifications[0]["marker"], "welcome-v1")
+                    self.assertEqual(notifications[0]["source"], self.issue["html_url"])
+
     def test_source_notification_is_idempotent(self):
         class SourceAPI:
             writable = True
