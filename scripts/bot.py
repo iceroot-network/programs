@@ -16,8 +16,8 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from schema import Invalid, check, instant, load, loads, require
-from validate import (ROOT, binding_hold, budget_period, mainnet_live, month_end, rates_at, recognition_month,
-                      reserved_for_statement, validate, validate_data)
+from validate import (ROOT, binding_hold, budget_period, failed_review, mainnet_live, month_end, rates_at,
+                      recognition_month, reserved_for_statement, validate, validate_data)
 
 LABELS = {"bounty: critical": "critical", "bounty: high": "high", "bounty: medium": "medium", "bounty: low": "low",
           "bounty: confirmed bug": "bug", "bounty: tier 1": "tier-1", "bounty: tier 2": "tier-2",
@@ -82,6 +82,7 @@ def trusted_label(issue, events, label, maintainers):
 # schema maximum: message 2,000, public key 8,192 and signature 16,384 characters, about 27 KB, plus
 # JSON escaping. Anything longer than this is not a command and is never handed to the parser.
 MAX_COMMAND_CHARS = 40 * 1024
+LINK_FIELDS = {"testnet_address", "signed_at", "message", "public_key", "signature"}
 
 
 def comment_body(comment):
@@ -297,6 +298,18 @@ def reserve_item(record, repo, number, data, config, notes):
             validate_data(data, config)
 
 
+def repeats(payload, posted, previous):
+    """Whether a post only repeats the link its author had when it was posted, or one that failed its review.
+
+    Judged by the time of the post: a repeat is never recorded, so every later scan reads it again.
+    """
+    earlier = [b for b in previous if b["posted_at"] <= posted]
+    current = max((b for b in earlier if not failed_review(b)), key=lambda b: b["posted_at"], default=None)
+    known = [b for b in earlier if failed_review(b) or
+             (b is current and (b["revoked_at"] is None or instant(posted) < instant(b["revoked_at"])))]
+    return any(all(b[field] == payload[field] for field in LINK_FIELDS) for b in known)
+
+
 def collect_links(comments, data, notes=None, *, config=None, schema=None):
     """Append account history in public post order, independently of claim traversal."""
     staged = defaultdict(list)
@@ -306,8 +319,7 @@ def collect_links(comments, data, notes=None, *, config=None, schema=None):
             payload = command(comment, "/bounty link")
             if payload is None or comment["html_url"] in seen:
                 continue
-            require(set(payload) == {"testnet_address", "signed_at", "message", "public_key", "signature"},
-                    "unknown or missing link fields")
+            require(set(payload) == LINK_FIELDS, "unknown or missing link fields")
             require(comment["created_at"] == comment["updated_at"], "edited link post requires a new post")
             uid, posted = comment["user"]["id"], comment["created_at"]
             require(type(uid) is int and uid > 0, "missing numeric link author")
@@ -322,6 +334,10 @@ def collect_links(comments, data, notes=None, *, config=None, schema=None):
     for (uid, posted), posts in sorted(staged.items()):
         previous = [b for b in bindings.values() if b["github_user_id"] == uid]
         last = max(previous, key=lambda b: b["posted_at"], default=None)
+        # The same signed link again, for example on the claimant's next item, changes nothing and must not
+        # restart the wait. Neither does a repeat of a link that already failed its review.
+        if len(posts) == 1 and repeats(posts[0][1], posted, previous):
+            continue
         if len(posts) > 1 or (last and posted <= last["posted_at"]):
             if notes is not None:
                 for comment, _ in posts:
