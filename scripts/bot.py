@@ -298,6 +298,18 @@ def reserve_item(record, repo, number, data, config, notes):
             validate_data(data, config)
 
 
+def repeats(payload, posted, previous):
+    """Whether a post only repeats the link its author had when it was posted, or one that failed its review.
+
+    Judged by the time of the post: a repeat is never recorded, so every later scan reads it again.
+    """
+    earlier = [b for b in previous if b["posted_at"] <= posted]
+    current = max((b for b in earlier if not failed_review(b)), key=lambda b: b["posted_at"], default=None)
+    known = [b for b in earlier if failed_review(b) or
+             (b is current and (b["revoked_at"] is None or instant(posted) < instant(b["revoked_at"])))]
+    return any(all(b[field] == payload[field] for field in LINK_FIELDS) for b in known)
+
+
 def collect_links(comments, data, notes=None, *, config=None, schema=None):
     """Append account history in public post order, independently of claim traversal."""
     staged = defaultdict(list)
@@ -322,18 +334,16 @@ def collect_links(comments, data, notes=None, *, config=None, schema=None):
     for (uid, posted), posts in sorted(staged.items()):
         previous = [b for b in bindings.values() if b["github_user_id"] == uid]
         last = max(previous, key=lambda b: b["posted_at"], default=None)
+        # The same signed link again, for example on the claimant's next item, changes nothing and must not
+        # restart the wait. Neither does a repeat of a link that already failed its review.
+        if len(posts) == 1 and repeats(posts[0][1], posted, previous):
+            continue
         if len(posts) > 1 or (last and posted <= last["posted_at"]):
             if notes is not None:
                 for comment, _ in posts:
                     notes.append(f"{comment['html_url']}: conflicting link time, review account history")
             continue
         comment, payload = posts[0]
-        # The same signed link again, for example on the claimant's next item, changes nothing and must not
-        # restart the wait. Neither does a repeat of a link that already failed its review.
-        current = max((b for b in previous if not failed_review(b)), key=lambda b: b["posted_at"], default=None)
-        known = [b for b in previous if failed_review(b) or (b is current and b["status"] != "revoked")]
-        if any(all(b[field] == payload[field] for field in LINK_FIELDS) for b in known):
-            continue
         number = max((int(b["id"].split("-")[-1]) for b in previous), default=0) + 1
         key = f"LINK-{uid}-{number:04d}"
         try:

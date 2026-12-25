@@ -134,6 +134,25 @@ class CollectedClaims(unittest.TestCase):
                 self.assertEqual([b["posted_at"] for b in data["bindings"].values()],
                                  ["2030-01-02T11:00:00Z", "2030-01-04T11:00:00Z", "2030-01-05T11:00:00Z"])
 
+    def test_a_repeated_link_is_judged_by_the_time_of_its_post(self):
+        """A repeat is not recorded, so each later scan reads it again, also after the links have changed."""
+        for later in ("another link", "revoked"):
+            with self.subTest(later=later):
+                data, issues = copy.deepcopy(self.data), Issues((1, 2, 3))
+                issues.items[1][1].append(link(1, "2030-01-02T11:00:00Z"))
+                issues.items[2][1].append(link(2, "2030-01-03T11:00:00Z"))
+                self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                (first,) = data["bindings"].values()
+                first.update(status="verified", verification=dict(EVIDENCE, at="2030-01-04T00:00:00Z"))
+                if later == "revoked":
+                    first.update(status="revoked", revoked_at="2030-01-20T00:00:00Z")
+                else:
+                    issues.items[3][1].append(link(3, "2030-01-05T11:00:00Z", "2030-01-05T10:00:00Z"))
+                    self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                recorded = copy.deepcopy(data["bindings"])
+                self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                self.assertEqual(data["bindings"], recorded)
+
     def test_a_link_that_failed_its_review_is_not_recorded_again(self):
         issues = Issues((1, 2, 3))
         issues.items[1][1].extend([link(1, "2030-01-02T11:00:00Z"),
