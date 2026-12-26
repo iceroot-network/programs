@@ -74,6 +74,29 @@ class Bot(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "not merged"):
             self.propose(PublicAPI(merged=False))
 
+    def test_closed_unmerged_duplicate_pr_reserves_id_without_entry(self):
+        self.issue["labels"][1] = {"name": "bounty: duplicate"}
+        self.events[1]["label"] = self.issue["labels"][1]
+        self.issue["closed_at"] = "2026-08-02T00:00:00Z"
+        reference = {"id": 11, "user": {"id": 42}, "created_at": "2026-08-02T00:00:00Z",
+                     "updated_at": "2026-08-02T00:00:00Z",
+                     "body": "/bounty duplicate https://github.com/iceroot-network/example/pull/99"}
+        propose_item(PublicAPI(merged=False), "iceroot-network/example", self.issue,
+                     [self.claim, self.approval, reference], self.events, self.data, self.config)
+        validate_data(self.data, self.config)
+        record = self.data["bounties"]["DEV-0001"]
+        self.assertEqual(record["status"], "duplicate")
+        self.assertIsNone(record["entry"])
+        self.assertEqual(record["duplicate_of"], "https://github.com/iceroot-network/example/pull/99")
+        self.assertEqual(self.data["entries"], {})
+
+    def test_open_duplicate_pr_rejected(self):
+        self.issue["labels"][1] = {"name": "bounty: duplicate"}
+        self.events[1]["label"] = self.issue["labels"][1]
+        self.issue["state"] = "open"
+        with self.assertRaisesRegex(Invalid, "must be closed"):
+            self.propose(PublicAPI(merged=False))
+
     def test_untrusted_label_rejected(self):
         self.events[0]["actor"]["id"] = 99
         with self.assertRaisesRegex(Invalid, "trusted severity"):
