@@ -423,6 +423,22 @@ class Records(unittest.TestCase):
                 second["claim_url"] = link
                 validate_data(self.data, self.config, True)
 
+    def test_one_source_backs_one_bounty_whatever_its_case(self):
+        first = self.data["bounties"]["DEV-0001"]
+        first["source"] = "https://github.com/iceroot-network/programs/issues/1"
+        first["claim_url"] = "https://github.com/iceroot-network/programs/issues/1#issuecomment-100"
+        second = copy.deepcopy(first)
+        second.update(id="DEV-0999", status="rejected", rating="none", amount="0", entry=None,
+                      claim_url="https://github.com/iceroot-network/programs/issues/1#issuecomment-101")
+        self.data["bounties"]["DEV-0999"] = second
+        for link in (first["source"], "https://github.com/IceRoot-Network/Programs/issues/1"):
+            with self.subTest(link):
+                second["source"] = link
+                with self.assertRaisesRegex(Invalid, "source has more than one bounty record"):
+                    validate_data(self.data, self.config, True)
+        second["source"] = "https://github.com/iceroot-network/programs/issues/2"
+        validate_data(self.data, self.config, True)
+
     def test_history_link_change_needs_new_revision(self):
         old = copy.deepcopy(self.binding)
         self.binding["testnet_address"] = "example-changed-account"

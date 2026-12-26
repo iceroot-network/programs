@@ -180,7 +180,7 @@ def next_id(data, program):
 def review_item(api, repo, issue, comments, events, data, config, notes=None):
     """Verify the source once, without allocating an id or reserving a cap."""
     source = issue["html_url"]
-    if any(b["source"] == source for b in data["bounties"].values()):
+    if any(b["source"].lower() == source.lower() for b in data["bounties"].values()):
         return
     maintainers = config["maintainer_ids"]
     declared = [label["name"] for label in issue["labels"] if label["name"] in LABELS]
@@ -257,9 +257,10 @@ def propose_item(api, repo, issue, comments, events, data, config, notes=None):
 
 def reserve_item(record, repo, number, data, config, notes):
     source, kind, when = record["source"], record["kind"], record["recorded_at"]
-    if any(b["source"] == source for b in data["bounties"].values()):
+    if any(b["source"].lower() == source.lower() for b in data["bounties"].values()):
         return
-    require(all(b["claim_url"] != record["claim_url"] for b in data["bounties"].values()),
+    require(all((b["claim_url"] or "").lower() != (record["claim_url"] or "").lower()
+                for b in data["bounties"].values()),
             "claim comment already recorded for another source")
     program = {"security": "SEC", "bug": "BUG", "contribution": "DEV"}[kind]
     key = next_id(data, program)
