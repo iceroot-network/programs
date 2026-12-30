@@ -132,7 +132,7 @@ class Funds(unittest.TestCase):
             with self.assertRaisesRegex(Invalid, "invalid format"):
                 check(self.hosting | {field: " "}, SCHEMA)
         for account in ("example-development-fund", "example-reserve-pool"):
-            self.refused("EF-0001: a transfer to a pool or fund account needs the related-party mark",
+            self.refused("EF-0001: a transfer to a pool or fund account needs relationship mono-labs",
                          lambda: self.grant["transfer"]["recipients"][0].update(address=account))
         more = str(1000 * ROOT + 1)
         self.refused("DF-0001: later records use more ROOT than it holds",
@@ -155,6 +155,93 @@ class Funds(unittest.TestCase):
         for kind, value in (("group", "founders"), ("organization", "Mono Labs R&D LLC")):
             self.refused("EF-0002: recipient and relationship disagree",
                          lambda: self.payment["expenditure"].update(recipient={"type": kind, "value": value}))
+
+    def test_pool_and_fund_transfer_needs_mono_labs(self):
+        for account in ("example-reserve-pool", "example-development-fund"):
+            with self.subTest(account=account):
+                self.setUp()
+                self.grant["transfer"]["recipients"][0]["address"] = account
+                self.payment["expenditure"]["recipient"] = {"type": "address", "value": account}
+                for record in (self.grant, self.payment):
+                    record.update(related_party=True, relationship="founder")
+                with self.assertRaisesRegex(Invalid, "EF-0001: a transfer to a pool or fund account needs relationship mono-labs"):
+                    self.valid()
+                for record in (self.grant, self.payment):
+                    record.update(related_party=True, relationship="mono-labs")
+                self.valid()
+
+        with self.subTest("non-address expenditure from payee transfer"):
+            self.setUp()
+            self.grant["transfer"]["recipients"][0]["address"] = "example-reserve-pool"
+            self.payment["expenditure"]["recipient"] = {"type": "organization", "value": "Long-term reserve pool"}
+            for record in (self.grant, self.payment):
+                record.update(related_party=True, relationship="founder")
+            with self.assertRaisesRegex(Invalid, "EF-0001: a transfer to a pool or fund account needs relationship mono-labs"):
+                self.valid()
+            self.grant.update(related_party=True, relationship="mono-labs")
+            with self.assertRaisesRegex(Invalid, "EF-0002: relationship differs from the transfer"):
+                self.valid()
+            self.payment.update(related_party=True, relationship="mono-labs")
+            self.valid()
+
+        with self.subTest("mixed published and other recipients"):
+            self.setUp()
+            self.grant["transfer"]["recipients"] = [
+                {"address": "example-reserve-pool", "amount": str(100 * ROOT)},
+                {"address": "example-library-account", "amount": str(150 * ROOT)},
+            ]
+            self.payment.update(amount=str(100 * ROOT), sources=[{"record": "EF-0001", "amount": str(100 * ROOT)}])
+            self.payment["expenditure"]["recipient"] = {"type": "address", "value": "example-reserve-pool"}
+            self.file(self.payment, "EF-0003", amount=str(150 * ROOT),
+                      sources=[{"record": "EF-0001", "amount": str(150 * ROOT)}],
+                      expenditure={"category": "independent-developers",
+                                   "recipient": {"type": "address", "value": "example-library-account"}})
+            records = (self.grant, self.payment, self.records["EF-0003"])
+            for record in records:
+                record.update(related_party=True, relationship="founder")
+            with self.assertRaisesRegex(Invalid, "EF-0001: a transfer to a pool or fund account needs relationship mono-labs"):
+                self.valid()
+            for record in records:
+                record.update(related_party=True, relationship="mono-labs")
+            self.valid()
+            for related, relationship in ((False, None), (True, "founder")):
+                self.records["EF-0003"].update(related_party=related, relationship=relationship)
+                with self.assertRaisesRegex(Invalid, "EF-0003: relationship differs from the transfer"):
+                    self.valid()
+
+    def test_expenditure_to_published_address_needs_mono_labs(self):
+        def sync_summary():
+            self.summary.update(totals({key: item for key, item in self.records.items() if key.startswith("DF-")}))
+
+        for account in ("example-reserve-pool", "example-ecosystem-fund"):
+            with self.subTest(source="conversion", account=account):
+                self.setUp()
+                self.hosting["expenditure"]["recipient"] = {"type": "address", "value": account}
+                for related, relationship in ((False, None), (True, "founder")):
+                    self.hosting.update(related_party=related, relationship=relationship)
+                    sync_summary()
+                    with self.assertRaisesRegex(Invalid, "DF-0003: an expenditure to a pool or fund account needs relationship mono-labs"):
+                        self.valid()
+                self.hosting.update(related_party=True, relationship="mono-labs")
+                sync_summary()
+                self.valid()
+
+        with self.subTest(source="transfer to mono-labs"):
+            self.setUp()
+            self.deposit["transfer"]["destination"] = "mono-labs"
+            self.deposit.update(related_party=True, relationship="mono-labs")
+            self.file(self.hosting, "DF-0004", amount=str(100 * ROOT),
+                      sources=[{"record": "DF-0001", "amount": str(100 * ROOT)}],
+                      expenditure={"category": "other",
+                                   "recipient": {"type": "address", "value": "example-reserve-pool"}})
+            for related, relationship in ((False, None), (True, "founder")):
+                self.records["DF-0004"].update(related_party=related, relationship=relationship)
+                sync_summary()
+                with self.assertRaisesRegex(Invalid, "DF-0004: an expenditure to a pool or fund account needs relationship mono-labs"):
+                    self.valid()
+            self.records["DF-0004"].update(related_party=True, relationship="mono-labs")
+            sync_summary()
+            self.valid()
 
     def test_recipient_is_no_private_person(self):
         paid = self.hosting["expenditure"]

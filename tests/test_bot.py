@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from bot import (GitHub, approval_command, collect_links, notify_sources, prepare_statement, propose_item, publish,
-                 scan, trusted_label)
+                 reserve_item, review_item, scan, trusted_label)
 from schema import Invalid, load
 from support import blank_live
 from validate import RATE_SCHEDULE, RATES, ROOT, validate, validate_data
@@ -69,6 +69,75 @@ class Bot(unittest.TestCase):
         self.assertEqual(list(self.data["entries"]), ["DEV-0001"])
         self.assertEqual(self.data["bounties"]["DEV-0001"]["entry"], "DEV-0001")
         self.assertEqual(self.data["entries"]["DEV-0001"]["status"], "proposed")
+
+    def test_known_source_in_other_letter_case_is_skipped(self):
+        self.propose()
+        mixed_issue = copy.deepcopy(self.issue)
+        mixed_issue["html_url"] = "https://github.com/IceRoot-Network/Example/pull/1"
+        api = PublicAPI()
+        self.assertIsNone(review_item(api, "iceroot-network/example", mixed_issue,
+                                      [self.claim, self.approval], self.events, self.data, self.config))
+        self.assertEqual(api.calls, [])
+
+        candidate = copy.deepcopy(self.data["bounties"]["DEV-0001"])
+        candidate.pop("id")
+        candidate.pop("entry")
+        candidate["source"] = mixed_issue["html_url"]
+        candidate["claim_url"] = mixed_issue["html_url"] + "#issuecomment-99"
+        reserve_item(candidate, "iceroot-network/example", 1, self.data, self.config, [])
+        self.assertEqual(list(self.data["bounties"]), ["DEV-0001"])
+        self.assertEqual(list(self.data["entries"]), ["DEV-0001"])
+        self.assertEqual(self.data["bounties"]["DEV-0001"]["source"], self.issue["html_url"])
+
+        second_issue = copy.deepcopy(self.issue)
+        second_issue.update(id=78, number=2, html_url="https://github.com/IceRoot-Network/Example/pull/2")
+        second_claim = copy.deepcopy(self.claim)
+        second_claim.update(id=19, html_url=second_issue["html_url"] + "#issuecomment-19")
+        second_approval = copy.deepcopy(self.approval)
+        second_approval.update(id=20, body=approval_command(second_claim))
+        propose_item(PublicAPI(), "iceroot-network/example", second_issue,
+                     [second_claim, second_approval], self.events, self.data, self.config)
+        self.assertEqual(sorted(self.data["bounties"]), ["DEV-0001", "DEV-0002"])
+        self.assertEqual(self.data["bounties"]["DEV-0002"]["source"], second_issue["html_url"])
+        validate_data(self.data, self.config)
+
+    def test_reused_claim_url_in_other_letter_case_is_rejected_by_reserve_item(self):
+        self.propose()
+        without_claim = copy.deepcopy(self.data["bounties"]["DEV-0001"])
+        without_claim.update(id="DEV-0002", source="https://github.com/iceroot-network/example/pull/99",
+                             claim_url=None, status="rejected", rating="none", amount="0", entry=None)
+        self.data["bounties"]["DEV-0002"] = without_claim
+        before = copy.deepcopy(self.data["bounties"])
+
+        candidate = copy.deepcopy(without_claim)
+        candidate.pop("id")
+        candidate.pop("entry")
+        candidate["source"] = "https://github.com/iceroot-network/example/pull/2"
+        candidate["claim_url"] = "https://github.com/IceRoot-Network/Example/pull/1#issuecomment-9"
+        with self.assertRaisesRegex(Invalid, "claim comment already recorded for another source"):
+            reserve_item(candidate, "iceroot-network/example", 2, self.data, self.config, [])
+        self.assertEqual(self.data["bounties"], before)
+
+        candidate["source"] = "https://github.com/iceroot-network/example/pull/3"
+        candidate["claim_url"] = None
+        reserve_item(candidate, "iceroot-network/example", 3, self.data, self.config, [])
+        self.assertIn("DEV-0003", self.data["bounties"])
+        validate_data(self.data, self.config)
+
+    def test_collect_links_skips_known_post_url_in_other_letter_case(self):
+        fixture = load(REPO / "bindings/examples/LINK-9999999999-0001.json")
+        payload = {k: fixture[k] for k in ("testnet_address", "signed_at", "message", "public_key", "signature")}
+        comment = {"id": 11, "user": {"id": 9999999999},
+                   "html_url": "https://github.com/iceroot-network/example/pull/1#issuecomment-11",
+                   "created_at": "2030-01-02T00:00:00Z", "updated_at": "2030-01-02T00:00:00Z",
+                   "body": "/bounty link\n" + json.dumps(payload)}
+        collect_links([comment], self.data)
+        rescan = dict(comment, html_url="https://github.com/IceRoot-Network/Example/pull/1#issuecomment-11")
+        notes = []
+        collect_links([rescan], self.data, notes)
+        self.assertEqual(notes, [])
+        self.assertEqual(list(self.data["bindings"]), ["LINK-9999999999-0001"])
+        self.assertEqual(self.data["bindings"]["LINK-9999999999-0001"]["post_url"], comment["html_url"])
 
     def test_unmerged_contribution_rejected(self):
         with self.assertRaisesRegex(Invalid, "not merged"):

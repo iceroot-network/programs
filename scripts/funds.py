@@ -83,8 +83,8 @@ def check_records(accounts, records, mainnet_at, published, examples=False):
             require(len({r["address"] for r in recipients}) == len(recipients), f"{key}: repeated recipient")
             require(accounts[record["fund"]]["address"] not in {r["address"] for r in recipients},
                     f"{key}: the fund's own account is not a recipient")
-            require(record["related_party"] or published.isdisjoint(r["address"] for r in recipients),
-                    f"{key}: a transfer to a pool or fund account needs the related-party mark")
+            require(record["relationship"] == "mono-labs" or published.isdisjoint(r["address"] for r in recipients),
+                    f"{key}: a transfer to a pool or fund account needs relationship mono-labs")
             require(sum(int(r["amount"]) for r in recipients) == amount, f"{key}: recipient total mismatch")
             require(transfer["transaction_id"] not in transactions, f"{key}: transaction recorded twice")
             transactions.add(transfer["transaction_id"])
@@ -98,6 +98,8 @@ def check_records(accounts, records, mainnet_at, published, examples=False):
                     f"{key}: not a category of the {fund['label']}")
             if recipient["type"] == "address":
                 address(recipient["value"], "ice", examples)
+                require(record["relationship"] == "mono-labs" or recipient["value"] not in published,
+                        f"{key}: an expenditure to a pool or fund account needs relationship mono-labs")
             require(record["relationship"] == GROUPS.get(recipient["value"], record["relationship"]),
                     f"{key}: recipient and relationship disagree")
         for source in record["sources"]:

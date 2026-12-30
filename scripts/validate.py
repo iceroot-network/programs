@@ -113,6 +113,15 @@ def address(value, prefix, example=False):
     require(data[-7] & 15 == 0, "noncanonical address padding")
 
 
+def github_url(url):
+    """Comparable form of a GitHub address: host, owner and repository in lower case."""
+    match = re.fullmatch(r"(?i:https://github\.com)/([^/?#]+)/([^/?#]+)([/?#].*)?", url)
+    if match is None:
+        return url
+    owner, repo, rest = match.groups()
+    return f"https://github.com/{owner.lower()}/{repo.lower()}{rest or ''}"
+
+
 def read_records(root, examples=False, kinds=KINDS):
     result = {}
     for folder, kind in kinds.items():
@@ -285,10 +294,11 @@ def validate_data(data, config, examples=False):
 
     sources, claims = set(), set()
     for bounty in bounties.values():
-        require(bounty["source"] not in sources, "source has more than one bounty record")
-        sources.add(bounty["source"])
+        source = github_url(bounty["source"])
+        require(source not in sources, "source has more than one bounty record")
+        sources.add(source)
         if bounty["claim_url"]:
-            claim = bounty["claim_url"].lower()
+            claim = github_url(bounty["claim_url"])
             require(claim not in claims, "claim comment has more than one bounty record")
             claims.add(claim)
         require(bounty["related_party"] == bool(bounty["relationship"] and bounty["relationship"].strip()),

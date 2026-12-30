@@ -423,6 +423,67 @@ class Records(unittest.TestCase):
                 second["claim_url"] = link
                 validate_data(self.data, self.config, True)
 
+    def test_github_url_comparable_form(self):
+        from validate import github_url
+        cases = [
+            ("https://github.com/IceRoot-Network/Programs/issues/1",
+             "https://github.com/iceroot-network/programs/issues/1"),
+            ("https://GitHub.com/IceRoot-Network/Programs/pull/2#issuecomment-9",
+             "https://github.com/iceroot-network/programs/pull/2#issuecomment-9"),
+            ("HTTPS://GITHUB.COM/IceRoot-Network/Programs/blob/Main/README.md",
+             "https://github.com/iceroot-network/programs/blob/Main/README.md"),
+            ("https://github.com/IceRoot-Network/Programs/security/advisories/GHSA-1234-AbCd-5678",
+             "https://github.com/iceroot-network/programs/security/advisories/GHSA-1234-AbCd-5678"),
+            ("https://github.com/IceRoot-Network/Programs",
+             "https://github.com/iceroot-network/programs"),
+            ("https://example.com/Case/Path",
+             "https://example.com/Case/Path"),
+            ("https://github.com.example/Owner/Repo/issues/1",
+             "https://github.com.example/Owner/Repo/issues/1"),
+        ]
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(github_url(raw), expected)
+
+    def test_one_github_source_backs_one_bounty(self):
+        first = self.data["bounties"]["DEV-0001"]
+        first["source"] = "https://github.com/iceroot-network/programs/issues/1"
+        second = copy.deepcopy(first)
+        second.update(id="DEV-0999", claim_url=None, status="rejected", rating="none", amount="0", entry=None)
+        self.data["bounties"]["DEV-0999"] = second
+        for source in (first["source"],
+                       "https://github.com/IceRoot-Network/Programs/issues/1",
+                       "https://GitHub.com/iceroot-network/PROGRAMS/issues/1"):
+            with self.subTest(source=source):
+                second["source"] = source
+                with self.assertRaisesRegex(Invalid, "source has more than one bounty record"):
+                    validate_data(self.data, self.config, True)
+        for source in ("https://github.com/IceRoot-Network/Programs/issues/2",
+                       "https://github.com/iceroot-network/other/issues/1"):
+            with self.subTest(source=source):
+                second["source"] = source
+                validate_data(self.data, self.config, True)
+                self.assertEqual(second["source"], source)
+
+    def test_claim_url_folds_only_github_owner_and_repository(self):
+        first = self.data["bounties"]["DEV-0001"]
+        second = copy.deepcopy(first)
+        second.update(id="DEV-0999", source="https://github.com/iceroot-network/programs/issues/2",
+                      status="rejected", rating="none", amount="0", entry=None)
+        self.data["bounties"]["DEV-0999"] = second
+        for first_url, second_url in (
+                ("https://example.com/claim/A", "https://example.com/claim/a"),
+                ("https://github.com/iceroot-network/programs/blob/Main/claim",
+                 "https://github.com/iceroot-network/programs/blob/main/claim")):
+            with self.subTest(first_url=first_url, second_url=second_url):
+                first["claim_url"] = first_url
+                second["claim_url"] = second_url
+                validate_data(self.data, self.config, True)
+        first["claim_url"] = "https://github.com/iceroot-network/programs/issues/1#issuecomment-100"
+        second["claim_url"] = "https://github.com/IceRoot-Network/Programs/issues/1#issuecomment-100"
+        with self.assertRaisesRegex(Invalid, "claim comment has more than one bounty record"):
+            validate_data(self.data, self.config, True)
+
     def test_history_link_change_needs_new_revision(self):
         old = copy.deepcopy(self.binding)
         self.binding["testnet_address"] = "example-changed-account"
