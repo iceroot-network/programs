@@ -285,8 +285,11 @@ def validate_data(data, config, examples=False):
 
     sources, claims = set(), set()
     for bounty in bounties.values():
-        require(bounty["source"] not in sources, "source has more than one bounty record")
-        sources.add(bounty["source"])
+        # GitHub owner/repository path segments are case-insensitive, so a
+        # case-variant source names the same item as the canonical URL.
+        source = bounty["source"].lower()
+        require(source not in sources, "source has more than one bounty record")
+        sources.add(source)
         if bounty["claim_url"]:
             claim = bounty["claim_url"].lower()
             require(claim not in claims, "claim comment has more than one bounty record")
