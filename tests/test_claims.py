@@ -19,10 +19,13 @@ from validate import history, validate, validate_data
 
 LINK = load(REPO / "bindings/examples/LINK-9999999998-0001.json")
 USER = LINK["github_user_id"]
+EVIDENCE = load(REPO / "bindings/examples/LINK-9999999999-0001.json")["verification"]
 
 
-def link(number, posted):
+def link(number, posted, signed=None):
     payload = {k: LINK[k] for k in ("testnet_address", "signed_at", "message", "public_key", "signature")}
+    if signed:  # another link: the text names its time
+        payload.update(signed_at=signed, message=payload["message"].replace(payload["signed_at"], signed))
     return {"id": number, "user": {"id": USER}, "created_at": posted, "updated_at": posted,
             "html_url": f"https://github.com/iceroot-network/example/pull/{number}#issuecomment-{number}",
             "body": "/bounty link\n" + json.dumps(payload)}
@@ -77,7 +80,7 @@ class CollectedClaims(unittest.TestCase):
                     if existing:
                         self.assertEqual(scan(issues, data, self.config, self.schemas), [])
                     for n in order:
-                        post = link(n, f"2030-01-0{n + 1}T11:00:00Z")
+                        post = link(n, f"2030-01-0{n + 1}T11:00:00Z", f"2030-01-0{n + 1}T10:00:00Z")
                         issues.items[n][1].extend([post, post])
                     self.assertEqual(scan(issues, data, self.config, self.schemas), [])
                     self.assertEqual(len({b["source"] for b in data["bounties"].values()}), 2)
@@ -109,6 +112,65 @@ class CollectedClaims(unittest.TestCase):
         issues.items[2][1].append(link(5, "2030-01-01T00:00:00Z"))
         self.assertTrue(scan(issues, self.data, self.config, self.schemas))
         self.assertEqual(self.data, snapshot)
+
+    def test_a_repeated_link_does_not_restart_the_wait(self):
+        """BOT.md asks for the link on the rewarded item, so a claimant with two items may post it twice."""
+        for status in ("pending", "verified"):
+            with self.subTest(status=status):
+                data, issues = copy.deepcopy(self.data), Issues((1, 2, 3))
+                issues.items[1][1].append(link(1, "2030-01-02T11:00:00Z"))
+                self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                (first,), evidence = data["bindings"].values(), {"at": "2030-01-02T12:00:00Z"}
+                if status == "verified":
+                    first.update(status=status, verification=dict(EVIDENCE, **evidence))
+                recorded = copy.deepcopy(data["bindings"])
+                issues.items[2][1].append(link(2, "2030-01-03T11:00:00Z"))
+                self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                self.assertEqual(data["bindings"], recorded)
+                # Another link still counts, and going back to the first one after it does, too.
+                issues.items[2][1].append(link(4, "2030-01-04T11:00:00Z", "2030-01-04T10:00:00Z"))
+                issues.items[3][1].append(link(3, "2030-01-05T11:00:00Z"))
+                self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                self.assertEqual([b["posted_at"] for b in data["bindings"].values()],
+                                 ["2030-01-02T11:00:00Z", "2030-01-04T11:00:00Z", "2030-01-05T11:00:00Z"])
+
+    def test_a_repeated_link_is_judged_by_the_time_of_its_post(self):
+        """A repeat is not recorded, so each later scan reads it again, also after the links have changed."""
+        for later in ("another link", "revoked"):
+            with self.subTest(later=later):
+                data, issues = copy.deepcopy(self.data), Issues((1, 2, 3))
+                issues.items[1][1].append(link(1, "2030-01-02T11:00:00Z"))
+                issues.items[2][1].append(link(2, "2030-01-03T11:00:00Z"))
+                self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                (first,) = data["bindings"].values()
+                first.update(status="verified", verification=dict(EVIDENCE, at="2030-01-04T00:00:00Z"))
+                if later == "revoked":
+                    first.update(status="revoked", revoked_at="2030-01-20T00:00:00Z")
+                else:
+                    issues.items[3][1].append(link(3, "2030-01-05T11:00:00Z", "2030-01-05T10:00:00Z"))
+                    self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                recorded = copy.deepcopy(data["bindings"])
+                self.assertEqual(scan(issues, data, self.config, self.schemas), [])
+                self.assertEqual(data["bindings"], recorded)
+
+    def test_a_link_that_failed_its_review_is_not_recorded_again(self):
+        issues = Issues((1, 2, 3))
+        issues.items[1][1].extend([link(1, "2030-01-02T11:00:00Z"),
+                                   link(4, "2030-01-03T11:00:00Z", "2030-01-03T10:00:00Z")])
+        self.assertEqual(scan(issues, self.data, self.config, self.schemas), [])
+        good, bad = self.data["bindings"].values()
+        good.update(status="verified", verification=dict(EVIDENCE, at="2030-01-04T00:00:00Z"))
+        bad.update(status="revoked", revoked_at="2030-01-04T00:00:00Z")
+        recorded = copy.deepcopy(self.data["bindings"])
+        issues.items[2][1].append(link(2, "2030-01-05T11:00:00Z"))
+        issues.items[3][1].append(link(3, "2030-01-06T11:00:00Z", "2030-01-03T10:00:00Z"))
+        self.assertEqual(scan(issues, self.data, self.config, self.schemas), [])
+        self.assertEqual(self.data["bindings"], recorded)
+        # A link that was verified and then revoked is another matter: posting it again asks for a new review.
+        good.update(status="revoked", revoked_at="2030-01-07T00:00:00Z")
+        issues.items[3][1].append(link(5, "2030-01-08T11:00:00Z"))
+        self.assertEqual(scan(issues, self.data, self.config, self.schemas), [])
+        self.assertEqual(len(self.data["bindings"]), 3)
 
     def test_claim_comment_cannot_be_reused_on_another_issue(self):
         issues = Issues((1, 2))
