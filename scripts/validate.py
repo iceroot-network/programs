@@ -10,6 +10,7 @@ import sys
 from collections import defaultdict
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from schema import Invalid, check, instant, load, require
 
@@ -290,6 +291,7 @@ def validate_data(data, config, examples=False):
         limit = pools[pool]["bounty_yearly_cap"]
         require(limit is None or total <= int(limit), f"{pool} {period}: shared yearly bounty cap exceeded")
 
+    advisories = {}
     sources, claims = set(), set()
     for bounty in bounties.values():
         require(bounty["source"] not in sources, "source has more than one bounty record")
@@ -331,7 +333,12 @@ def validate_data(data, config, examples=False):
             if bounty["status"] in {"paid", "credited"} or entry["status"] in {"paid", "credited"}:
                 require(bounty["status"] == entry["status"], "bounty and entry settlement states disagree")
             if bounty["kind"] == "security":
-                require(bounty["advisory"]["url"] in entry["evidence"], "entry must link the public advisory")
+                url = bounty["advisory"]["url"]
+                require(url in entry["evidence"], "entry must link the public advisory")
+                if entry["status"] != "cancelled":
+                    advisory = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1].lower()
+                    require(advisory not in advisories, f"advisory already rewarded by {advisories.get(advisory)}")
+                    advisories[advisory] = bounty["id"]
         elif bounty["status"] in {"accepted", "paid", "credited"}:
             require(int(bounty["amount"]) == 0, "accepted payable bounty has no entry")
 
