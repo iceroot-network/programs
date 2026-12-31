@@ -188,6 +188,15 @@
       "created_at": "2026-12-30T12:24:25Z",
       "pull_request": null,
       "sha256": "63d9ff14f4710f5e44eea1180c6a977779df8bbdbff95322c35e30a253f3a1f5"
+    },
+    {
+      "login": "Dexanode",
+      "id": 65535542,
+      "comment": "I have read the CLA Document and I hereby sign the CLA",
+      "url": "https://github.com/iceroot-network/programs/issues/51#issuecomment-8245982309",
+      "created_at": "2026-12-31T06:05:10Z",
+      "pull_request": null,
+      "sha256": "63d9ff14f4710f5e44eea1180c6a977779df8bbdbff95322c35e30a253f3a1f5"
     }
   ]
 }
