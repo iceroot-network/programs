@@ -456,6 +456,10 @@ def history(root, base, data, config=None):
         if parts[0] == "statements" and old["status"] == "approved":
             for key in ("earned_entries", "credit_only"):
                 require(old[key] == current[key], "approved recognition changed, use a later statement")
+            if not current["approval"] or instant(current["approval"]["at"]) <= instant(old["approval"]["at"]):
+                rows = {tx["entry"]: tx for tx in old["transactions"]}
+                for tx in current["transactions"]:
+                    require(rows.get(tx["entry"]) == tx, f"{tx['entry']}: new or changed row needs a later approval")
         if parts[0] == "bindings":
             for key in old.keys() - {"status", "verification", "mainnet", "revoked_at"}:
                 require(old[key] == current[key], "changed link requires a new record and seven-day wait")
