@@ -572,10 +572,11 @@ def main():
         schemas = {folder: load(args.root / "schemas" / f"{kind}.schema.json")
                    for folder, kind in (("entries", "entry"), ("bounties", "bounty"), ("bindings", "binding"))}
         notifications = []
+        prepared_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         notes = [] if args.offline else scan(api, data, config, schemas, notifications)
         notifications.extend(record_notifications(before))
         if args.month:
-            prepare_statement(data, config, args.month, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), notes)
+            prepare_statement(data, config, args.month, prepared_at, notes)
         validate_data(data, config)
         updates = {}
         for folder, records in data.items():
