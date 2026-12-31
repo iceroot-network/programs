@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_lifecycle import REPO, Source, item
-from bot import main, notify_sources, prepare_statement, record_notifications, scan
+from bot import collect_links, main, notify_sources, prepare_statement, record_notifications, scan
 from schema import Invalid, instant, load
 from support import blank_live
 from validate import history, validate, validate_data
@@ -135,6 +135,37 @@ class CollectedClaims(unittest.TestCase):
         notes = scan(issues, self.data, self.config, self.schemas)
         self.assertTrue(any("claim comment already recorded" in note for note in notes))
         self.assertEqual(len(self.data["entries"]), 1)
+
+    def test_renamed_item_keeps_its_claim_and_collects_new_links(self):
+        issues = Issues((1,))
+        self.assertEqual(scan(issues, self.data, self.config, self.schemas), [])
+        original = copy.deepcopy(self.data["bounties"])
+        issue, comments, _ = issues.items[1]
+        post = link(12, "2030-01-02T00:00:00Z")
+        comments.append(post)
+        for item in (issue, comments[0], post):
+            item["html_url"] = item["html_url"].replace("/example/", "/renamed/")
+        self.assertEqual(scan(issues, self.data, self.config, self.schemas), [])
+        self.assertEqual(self.data["bounties"], original)
+        self.assertEqual(list(self.data["entries"]), ["DEV-0001"])
+        self.assertEqual([b["post_url"] for b in self.data["bindings"].values()], [post["html_url"]])
+
+    def test_renamed_link_post_is_seen_once(self):
+        post = link(7, "2030-01-03T00:00:00Z")
+        renamed = dict(post, html_url=post["html_url"].replace("/example/", "/renamed/"))
+        notes = []
+        collect_links([post, renamed], self.data, notes)
+        collect_links([renamed], self.data, notes)
+        self.assertEqual(notes, [])
+        self.assertEqual([b["post_url"] for b in self.data["bindings"].values()], [post["html_url"]])
+
+    def test_same_claim_number_cannot_reserve_two_items_in_one_scan(self):
+        issues = Issues((1, 2))
+        claim = issues.items[1][1][0]
+        issues.items[2][1][0]["html_url"] = claim["html_url"].replace("/example/", "/renamed/")
+        notes = scan(issues, self.data, self.config, self.schemas)
+        self.assertTrue(any("claim comment already recorded" in note for note in notes))
+        self.assertEqual(len(self.data["bounties"]), 1)
 
     def test_cancelled_proposal_survives_team_join_and_offline_close(self):
         issues = Issues((1,))

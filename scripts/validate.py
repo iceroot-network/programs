@@ -91,6 +91,12 @@ def reserved_for_statement(config, entry, prepared_at):
             <= number(budget_period(config, instant(prepared_at))))
 
 
+def comment_key(url):
+    """A GitHub comment keeps its number when the repository changes name."""
+    match = re.search(r"#issuecomment-([0-9]+)\Z", url or "")
+    return int(match[1]) if match else url
+
+
 def address(value, prefix, example=False):
     if example and value.startswith("example-"):
         return
@@ -289,7 +295,7 @@ def validate_data(data, config, examples=False):
         require(bounty["source"] not in sources, "source has more than one bounty record")
         sources.add(bounty["source"])
         if bounty["claim_url"]:
-            claim = bounty["claim_url"].lower()
+            claim = comment_key(bounty["claim_url"].lower())
             require(claim not in claims, "claim comment has more than one bounty record")
             claims.add(claim)
         require(bounty["related_party"] == bool(bounty["relationship"] and bounty["relationship"].strip()),

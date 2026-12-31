@@ -32,7 +32,7 @@ For security, create the public tracking issue only **after** advisory publicati
 
 ## Claim comments
 
-The contributor posts exactly this command followed by one JSON object, without a code fence. The command line may end in LF or CRLF:
+The bot recognises claims and account links by their GitHub comment numbers even after a repository changes name. The contributor posts exactly this command followed by one JSON object, without a code fence. The command line may end in LF or CRLF:
 
 ```text
 /bounty claim

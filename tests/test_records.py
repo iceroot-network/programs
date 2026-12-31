@@ -484,7 +484,8 @@ class Records(unittest.TestCase):
         second.update(id="DEV-0999", source="https://github.com/iceroot-network/programs/issues/2", status="rejected",
                       rating="none", amount="0", entry=None)
         self.data["bounties"]["DEV-0999"] = second
-        for link in (first["claim_url"], "https://github.com/IceRoot-Network/Programs/issues/1#issuecomment-100"):
+        for link in (first["claim_url"], "https://github.com/IceRoot-Network/Programs/issues/1#issuecomment-100",
+                     "https://github.com/iceroot-network/renamed/issues/1#issuecomment-100"):
             with self.subTest(link):
                 second["claim_url"] = link
                 with self.assertRaisesRegex(Invalid, "claim comment has more than one bounty record"):
