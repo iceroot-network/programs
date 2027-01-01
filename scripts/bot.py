@@ -439,31 +439,46 @@ def record_notifications(data):
     return result
 
 
-def notify_sources(api, notifications):
+def notify_sources(api, notifications, notes=None):
+    """Write what is missing on each source. With `notes`, an item that cannot be written to is noted
+    and the others go on; an outage still stops the run."""
     if not api.writable:
         return 0
     sent = 0
     for notification in notifications:
-        match = re.fullmatch(r"https://github.com/(iceroot-network/[A-Za-z0-9_.-]+)/(?:issues|pull)/([1-9][0-9]*)", notification["source"])
-        require(match is not None, "notification source is not a public organization issue")
-        repo, number = match.groups()
-        require(api.request(f"/repos/{repo}").get("private") is False, "source repository is no longer public")
-        prefix = f"/repos/{repo}/issues/{number}"
-        if notification.get("body"):
-            marker = f"<!-- iceroot-programs:{notification['marker']} -->"
-            comments = list(api.pages(prefix + "/comments"))
-            # Matching the marker makes reruns idempotent. A copied marker can suppress a
-            # courtesy notification, but cannot authorize a reward or payment.
-            if not any(marker in c.get("body", "") for c in comments):
-                api.request(prefix + "/comments", "POST", {"body": marker + "\n" + notification["body"]})
-                sent += 1
-        if notification.get("label") or notification.get("retire_label"):
-            names = {label["name"] for label in api.request(prefix)["labels"]}
-            if notification.get("label") and notification["label"] not in names:
-                api.request(prefix + "/labels", "POST", {"labels": [notification["label"]]})
-            retire = notification.get("retire_label")
-            if retire and retire in names:
-                api.request(prefix + "/labels/" + quote(retire, safe=""), "DELETE")
+        try:
+            sent += notify_source(api, notification)
+        except Invalid as error:
+            if notes is None:
+                raise
+            notes.append(f"{notification['source']}: {error}")
+    return sent
+
+
+def notify_source(api, notification):
+    sent = 0
+    match = re.fullmatch(r"https://github.com/(iceroot-network/[A-Za-z0-9_.-]+)/(?:issues|pull)/([1-9][0-9]*)", notification["source"])
+    require(match is not None, "notification source is not a public organization issue")
+    repo, number = match.groups()
+    repository = api.request(f"/repos/{repo}")
+    require(repository.get("private") is False, "source repository is no longer public")
+    require(not repository.get("archived"), "source repository is archived")
+    prefix = f"/repos/{repo}/issues/{number}"
+    if notification.get("body"):
+        marker = f"<!-- iceroot-programs:{notification['marker']} -->"
+        comments = list(api.pages(prefix + "/comments"))
+        # Matching the marker makes reruns idempotent. A copied marker can suppress a
+        # courtesy notification, but cannot authorize a reward or payment.
+        if not any(marker in c.get("body", "") for c in comments):
+            api.request(prefix + "/comments", "POST", {"body": marker + "\n" + notification["body"]})
+            sent += 1
+    if notification.get("label") or notification.get("retire_label"):
+        names = {label["name"] for label in api.request(prefix)["labels"]}
+        if notification.get("label") and notification["label"] not in names:
+            api.request(prefix + "/labels", "POST", {"labels": [notification["label"]]})
+        retire = notification.get("retire_label")
+        if retire and retire in names:
+            api.request(prefix + "/labels/" + quote(retire, safe=""), "DELETE")
     return sent
 
 
@@ -601,7 +616,10 @@ def main():
             dest.write_text(content, encoding="utf-8")
         opened = publish(api, config, updates)
         if args.notify:
-            notify_sources(api, notifications)
+            skipped = []
+            notify_sources(api, notifications, skipped)
+            for note in skipped:
+                print(f"Not notified: {note}", file=sys.stderr)
         print(f"Prepared {len(updates)} record updates and {len(notes)} review notes. Pull request opened: {opened}.")
         return 0
     except (Invalid, OSError, ValueError, KeyError) as error:

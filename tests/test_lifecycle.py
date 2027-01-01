@@ -478,6 +478,39 @@ class Display(unittest.TestCase):
         self.assertEqual(notify_sources(api, [paid]), 0)
         self.assertEqual(len(api.writes), writes)
 
+    def test_an_item_that_cannot_be_written_to_does_not_stop_the_others(self):
+        class API:
+            writable = True
+
+            def __init__(self, gone, outage=None):
+                self.gone, self.outage, self.written = gone, outage, []
+
+            def request(self, path, method="GET", body=None):
+                if path.startswith("/repos/iceroot-network/") and "/issues/" not in path:
+                    name = path.rsplit("/", 1)[1]
+                    return {"private": name == "hidden", "archived": name == "archived"}
+                if path.split("/issues/")[1].split("/")[0] == self.outage:
+                    raise Upstream("GitHub API returned 502")
+                if method == "POST":
+                    self.written.append(path)
+                return {"labels": []}
+
+            def pages(self, path):
+                if path.split("/issues/")[1].split("/")[0] == self.gone:
+                    raise Invalid("GitHub API returned 404")
+                return []
+
+        notices = [{"source": f"https://github.com/iceroot-network/{repo}/issues/{number}", "marker": f"m{number}", "body": "text"}
+                   for repo, number in (("example", 1), ("hidden", 2), ("archived", 3), ("example", 4))]
+        api, notes = API(gone="1"), []
+        self.assertEqual(notify_sources(api, notices, notes), 1)
+        self.assertEqual(api.written, ["/repos/iceroot-network/example/issues/4/comments"])
+        for note, reason in zip(notes, ("404", "no longer public", "archived"), strict=True):
+            self.assertIn(reason, note)
+        # An outage is no finding about one item: the run stops, and the next one starts again.
+        with self.assertRaises(Upstream):
+            notify_sources(API(gone=None, outage="1"), notices, [])
+
 
 class Output(unittest.TestCase):
     def test_old_proposals_do_not_survive_a_new_run(self):
