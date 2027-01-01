@@ -428,6 +428,7 @@ class Genesis(unittest.TestCase):
 
     def test_empty_manifest_cannot_be_frozen_before_dates_are_published(self):
         data, config = blank_live(REPO)
+        config.update(mainnet_at=None, binding_deadline=None)
         manifest = {"schema_version": 1, "example": False, "id": "GENESIS-MAINNET", "status": "frozen",
                     "cutoff": "2030-02-20T00:00:00Z", "credits": [], "sha256": ""}
         manifest["sha256"] = manifest_hash(manifest)
