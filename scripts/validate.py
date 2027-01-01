@@ -10,12 +10,15 @@ import sys
 from collections import defaultdict
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from schema import Invalid, check, instant, load, require
 
 ROOT = 10**18
 KINDS = {"programs": "program", "entries": "entry", "bindings": "binding",
          "bounties": "bounty", "statements": "statement", "genesis": "genesis"}
+# The entry states that count as an earning; proposed, queued and cancelled entries do not.
+EARNED = {"earned", "bound", "approved", "paid", "credited"}
 RATES = {"critical": 50000, "high": 12500, "medium": 2500, "low": 500,
          "bug": 250, "tier-1": 2500, "tier-2": 1000, "tier-3": 250,
          "credit": 0, "none": 0}
@@ -89,6 +92,12 @@ def reserved_for_statement(config, entry, prepared_at):
             <= number(budget_period(config, instant(prepared_at))))
 
 
+def comment_key(url):
+    """A GitHub comment keeps its number when the repository changes name."""
+    match = re.search(r"#issuecomment-([0-9]+)\Z", url or "")
+    return int(match[1]) if match else url
+
+
 def address(value, prefix, example=False):
     if example and value.startswith("example-"):
         return
@@ -150,11 +159,12 @@ def binding_at(binding, user, at, bindings, config):
                 "binding transaction is after the recorded deadline")
 
 
-def binding_hold(data, config, entry, at):
-    """Explain a time-dependent payment hold without relaxing record or receipt checks."""
+def binding_hold(data, config, entry, at, *, recorded=False):
+    """Check the recorded link itself. Only new payment decisions consider its replacements."""
     if entry["binding"]:
         try:
-            binding_at(data["bindings"][entry["binding"]], entry["github_user_id"], at, data["bindings"], config)
+            bindings = data["bindings"]
+            binding_at(bindings[entry["binding"]], entry["github_user_id"], at, {} if recorded else bindings, config)
         except Invalid as error:
             return str(error)
     return None
@@ -263,7 +273,7 @@ def validate_data(data, config, examples=False):
                     f"{key}: unbound entry cannot carry payment metadata")
         if entry["status"] in {"bound", "approved", "paid", "credited"}:
             require(entry["payment"] is not None, f"{key}: payable entry has no payment")
-        if entry["status"] in {"earned", "bound", "approved", "paid", "credited"}:
+        if entry["status"] in EARNED:
             require(entry["approval"] is not None, f"{key}: approval evidence required")
             require(instant(entry["approval"]["at"]) >= instant(entry["earned_at"]), f"{key}: approval predates earning")
         if entry["status"] == "paid":
@@ -281,12 +291,13 @@ def validate_data(data, config, examples=False):
         limit = pools[pool]["bounty_yearly_cap"]
         require(limit is None or total <= int(limit), f"{pool} {period}: shared yearly bounty cap exceeded")
 
+    advisories = {}
     sources, claims = set(), set()
     for bounty in bounties.values():
         require(bounty["source"] not in sources, "source has more than one bounty record")
         sources.add(bounty["source"])
         if bounty["claim_url"]:
-            claim = bounty["claim_url"].lower()
+            claim = comment_key(bounty["claim_url"].lower())
             require(claim not in claims, "claim comment has more than one bounty record")
             claims.add(claim)
         require(bounty["related_party"] == bool(bounty["relationship"] and bounty["relationship"].strip()),
@@ -322,7 +333,12 @@ def validate_data(data, config, examples=False):
             if bounty["status"] in {"paid", "credited"} or entry["status"] in {"paid", "credited"}:
                 require(bounty["status"] == entry["status"], "bounty and entry settlement states disagree")
             if bounty["kind"] == "security":
-                require(bounty["advisory"]["url"] in entry["evidence"], "entry must link the public advisory")
+                url = bounty["advisory"]["url"]
+                require(url in entry["evidence"], "entry must link the public advisory")
+                if entry["status"] != "cancelled":
+                    advisory = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1].lower()
+                    require(advisory not in advisories, f"advisory already rewarded by {advisories.get(advisory)}")
+                    advisories[advisory] = bounty["id"]
         elif bounty["status"] in {"accepted", "paid", "credited"}:
             require(int(bounty["amount"]) == 0, "accepted payable bounty has no entry")
 
@@ -349,8 +365,8 @@ def validate_data(data, config, examples=False):
                 require(tx[field] == entry[field], f"statement payment mismatch: {field}")
             require(instant(entry["approval"]["at"]) <= instant(statement["prepared_at"]), "statement predates listing approval")
             require(mainnet_live(config, instant(statement["prepared_at"])), "statement predates mainnet")
-            if entry["binding"]:
-                binding_at(bindings[entry["binding"]], entry["github_user_id"], statement["prepared_at"], bindings, config)
+            reason = binding_hold(data, config, entry, statement["prepared_at"], recorded=True)
+            require(not reason, f"{key}: {reason}")
             require(reserved_for_statement(config, entry, statement["prepared_at"]),
                     "statement payment uses the wrong yearly budget period")
             if statement["status"] == "paid":
@@ -368,6 +384,9 @@ def validate_data(data, config, examples=False):
             listed.add(key)
             require(entries[key]["approval"] is not None and recognition_month(entries[key]) <= statement["month"],
                     "earned entry belongs to a later statement month")
+            # An approved statement keeps its list, also when an entry is cancelled afterwards.
+            require(statement["status"] != "proposed" or entries[key]["status"] in EARNED,
+                    f"open statement lists an entry that is not an earning: {key}")
         for key in statement["credit_only"]:
             require(key in bounties and bounties[key]["status"] == "accepted" and int(bounties[key]["amount"]) == 0,
                     "invalid credit-only item")
@@ -397,7 +416,7 @@ def validate_data(data, config, examples=False):
                     and credit["recipients"] == entry["payment"]["recipients"], "genesis payment mismatch")
             require(instant(entry["approval"]["at"]) <= instant(manifest["cutoff"]), "genesis cutoff precedes approval")
             for moment, at in binding_times:
-                reason = binding_hold(data, config, entry, at) if entry["binding"] else "binding missing"
+                reason = binding_hold(data, config, entry, at, recorded=True) if entry["binding"] else "binding missing"
                 require(not reason, f"{key}: genesis {moment} ({at}): {reason}")
             if manifest["status"] == "frozen":
                 frozen_credits.add(key)
@@ -408,8 +427,6 @@ def validate_data(data, config, examples=False):
             require(entry["id"] in assigned, "paid entry missing from monthly statement")
             require(mainnet_live(config, instant(entry["receipt"]["confirmed_at"])),
                     "payment confirmed before mainnet")
-            if entry["binding"]:
-                binding_at(bindings[entry["binding"]], entry["github_user_id"], entry["receipt"]["confirmed_at"], bindings, config)
 
 
 def validate(root, examples=False):
@@ -423,10 +440,10 @@ def validate(root, examples=False):
     return data, config
 
 
-def history(root, base, data):
+def history(root, base, data, config=None):
     require(re.fullmatch(r"[0-9a-f]{40}", base) is not None, "base must be a full commit hash")
     paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", base], cwd=root, text=True).splitlines()
-    rated, approved = {}, set()
+    rated, approved, closed, frozen = {}, set(), set(), set()
     for path in paths:
         parts = Path(path).parts
         if len(parts) != 2 or parts[0] not in KINDS or not path.endswith(".json"):
@@ -434,9 +451,15 @@ def history(root, base, data):
         old = json.loads(subprocess.check_output(["git", "show", f"{base}:{path}"], cwd=root, text=True))
         current = data[parts[0]].get(old["id"])
         require(current is not None, f"historical id removed: {old['id']}; retain cancelled records")
+        if parts[0] == "statements" and old["status"] != "proposed":
+            closed.add(old["id"])
         if parts[0] == "statements" and old["status"] == "approved":
             for key in ("earned_entries", "credit_only"):
                 require(old[key] == current[key], "approved recognition changed, use a later statement")
+            if not current["approval"] or instant(current["approval"]["at"]) <= instant(old["approval"]["at"]):
+                rows = {tx["entry"]: tx for tx in old["transactions"]}
+                for tx in current["transactions"]:
+                    require(rows.get(tx["entry"]) == tx, f"{tx['entry']}: new or changed row needs a later approval")
         if parts[0] == "bindings":
             for key in old.keys() - {"status", "verification", "mainnet", "revoked_at"}:
                 require(old[key] == current[key], "changed link requires a new record and seven-day wait")
@@ -444,6 +467,8 @@ def history(root, base, data):
         empty_manifest = parts[0] == "genesis" and not old.get("credits")
         if old.get("status") in {"paid", "credited", "frozen"} and not empty_manifest:
             require(old == current, f"settled record changed: {old['id']}")
+            if parts[0] == "genesis":
+                frozen.add(old["id"])
         if parts[0] == "bounties":
             require(old["source"] == current["source"] and old["github_user_id"] == current["github_user_id"],
                     "bounty id reused for different work or recipient")
@@ -460,6 +485,22 @@ def history(root, base, data):
                 require(old["amount"] == current["amount"], f"approved reward changed: {old['id']}; withdraw its approval first")
                 if current["status"] != "cancelled":
                     approved.add(old["id"])
+    # A freeze is the last opportunity to hold a credit for a newer link.
+    for manifest in data["genesis"].values():
+        if manifest["status"] != "frozen" or manifest["id"] in frozen or not manifest["credits"]:
+            continue
+        config = config or load(root / "config.json")
+        for credit in manifest["credits"]:
+            key = credit["entry"]
+            for moment, at in (("cutoff", manifest["cutoff"]), ("mainnet_at", config["mainnet_at"])):
+                reason = binding_hold(data, config, data["entries"][key], at)
+                require(not reason, f"{key}: genesis {moment} ({at}): {reason}")
+    # At its approval a statement lists earnings only.
+    for statement in data["statements"].values():
+        if statement["status"] != "proposed" and statement["id"] not in closed:
+            for key in statement["earned_entries"]:
+                require(data["entries"][key]["status"] in EARNED,
+                        f"approved statement lists an entry that is not an earning: {key}")
     # An approved reward keeps its terms. A correction first withdraws the approval, in a change of its own.
     for key in approved & rated.keys():
         for field in ("kind", "rating", "amount", "claim_url", "entry"):
@@ -474,9 +515,9 @@ def main():
     parser.add_argument("--base", help="compare immutable records with this commit hash")
     args = parser.parse_args()
     try:
-        data, _ = validate(args.root, args.examples)
+        data, config = validate(args.root, args.examples)
         if args.base:
-            history(args.root, args.base, data)
+            history(args.root, args.base, data, config)
         print(f"Validated {sum(map(len, data.values()))} {'example' if args.examples else 'live'} records.")
     except (Invalid, ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         print(f"Validation failed: {error}", file=sys.stderr)

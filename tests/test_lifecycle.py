@@ -44,7 +44,7 @@ def item(number, claimed, user=123, *, body=CLAIM, edited=None):
              "pull_request": {}, "labels": [{"name": "bounty: tier 3"}, {"name": "bounty: approved"}]}
     events = [{"id": number * 10 + i, "event": "labeled", "actor": {"id": 42}, "label": label,
                "created_at": claimed} for i, label in enumerate(issue["labels"])]
-    claim = {"id": number * 100, "user": {"id": user}, "html_url": url + "#issuecomment-1", "created_at": claimed,
+    claim = {"id": number * 100, "user": {"id": user}, "html_url": url + f"#issuecomment-{number * 100}", "created_at": claimed,
              "updated_at": edited or claimed, "body": body}
     approved = (instant(claim["updated_at"]) + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     approval = {"id": number * 100 + 1, "user": {"id": 42}, "created_at": approved, "updated_at": approved,
@@ -346,6 +346,31 @@ class Statements(unittest.TestCase):
         statement = self.statement("2030-06", "2030-07-01T00:00:00Z")
         self.assertNotIn("DEV-0003", statement["earned_entries"])
         self.assertEqual([t["entry"] for t in statement["transactions"] if t["entry"] == "DEV-0003"], [])
+
+    def test_an_open_statement_lists_only_earnings_and_an_approved_one_keeps_its_list(self):
+        entry = self.reward(3, "2030-06-02T00:00:00Z", "2030-06-03T00:00:00Z", status="earned")
+        statement = self.statement("2030-06", "2030-07-01T00:00:00Z")
+        statement["transactions"] = [t for t in statement["transactions"] if t["entry"] != "DEV-0003"]
+        self.assertIn("DEV-0003", statement["earned_entries"])
+        validate_data(self.data, self.config, True)
+        opened = json.dumps(statement)
+        approval = {"pull_request": "https://example.com/approval", "at": "2030-07-01T00:00:00Z"}
+        for status in ("cancelled", "queued"):
+            with self.subTest(status=status):
+                entry.update(status=status, budget_period=None)
+                statement.update(json.loads(opened))
+                with self.assertRaisesRegex(Invalid, "not an earning: DEV-0003"):
+                    validate_data(self.data, self.config, True)
+                # Approved in the same change as the cancellation, on top of the open statement or without one.
+                statement.update(status="approved", approval=approval)
+                for base in ([f"statements/{statement['id']}.json\n", opened], [""]):
+                    with patch("validate.subprocess.check_output", side_effect=base):
+                        with self.assertRaisesRegex(Invalid, "not an earning: DEV-0003"):
+                            history(REPO, "a" * 40, self.data)
+        # Cancelled after the approval: the list stays as it was approved.
+        validate_data(self.data, self.config, True)
+        with patch("validate.subprocess.check_output", side_effect=[f"statements/{statement['id']}.json\n", json.dumps(statement)]):
+            history(REPO, "a" * 40, self.data)
 
     def test_last_month_of_a_budget_year_reaches_the_payment_run(self):
         self.reward(3, "2031-02-01T00:00:00Z", "2031-02-02T00:00:00Z")

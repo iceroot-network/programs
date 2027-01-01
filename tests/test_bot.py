@@ -163,6 +163,29 @@ class Bot(unittest.TestCase):
             with self.assertRaisesRegex(Invalid, "advisory publication"):
                 validate_data(self.data, self.config)
 
+    def test_only_one_reward_per_advisory(self):
+        self.security()
+        self.propose()
+        first = self.data["bounties"]["SEC-0001"]
+        second = copy.deepcopy(first)
+        second.update(id="SEC-0002", source="https://github.com/iceroot-network/example/issues/2",
+                      claim_url="https://github.com/iceroot-network/example/issues/2#issuecomment-12", entry=None)
+        self.data["bounties"][second["id"]] = second
+        for status in ("duplicate", "rejected"):
+            second.update(status=status, duplicate_of=first["source"] if status == "duplicate" else None)
+            validate_data(self.data, self.config)
+
+        second.update(status="accepted", entry=second["id"])
+        entry = dict(self.data["entries"]["SEC-0001"], id=second["id"])
+        self.data["entries"][entry["id"]] = entry
+        for url in (first["advisory"]["url"], "https://github.com/iceroot-network/.github/security/advisories/ghsa-CCCC-cccc-cccc"):
+            second["advisory"]["url"] = url
+            entry["evidence"] = [second["source"], url]
+            with self.subTest(url=url), self.assertRaisesRegex(Invalid, "SEC-0001"):
+                validate_data(self.data, self.config)
+        self.data["entries"]["SEC-0001"]["status"] = "cancelled"
+        validate_data(self.data, self.config)
+
     def test_missing_arrival_cannot_fall_back_to_claim_or_publication(self):
         del self.issue["created_at"]
         with self.assertRaisesRegex(Invalid, "arrival time"):

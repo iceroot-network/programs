@@ -1,41 +1,82 @@
-# Contributing
+# Contributing to IceRoot Programs
 
-## Contributor License Agreement
+First read the [general IceRoot rules](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md): issues, titles, tests, review. This file adds the commands
+of this repository. Open your pull request against `dev`.
 
-Outside pull requests are welcome against `dev`. Sign the IceRoot [Contributor License Agreement](https://github.com/iceroot-network/.github/blob/prod/CLA.md) once before your first merge by following the [signing instructions](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md#contributor-license-agreement). You keep your copyright. If you contribute for an employer, read section 8 of the agreement first. You cannot earn a bounty until you sign.
+**Security fault? Do not open an issue or a pull request.** See
+[SECURITY.md](SECURITY.md).
 
-Issues are welcome. Please open one for a bug, a question or an idea. Private
-security reports are welcome too. Send them as [SECURITY.md](SECURITY.md)
-describes. Do not put exploit details in a public issue.
+## Set up
 
-Everything in this repository is licensed as the [README](README.md) says.
+Python 3. The checks need no network.
 
-## Changes by pull request
+## Format and lint
 
-Propose changes by pull request. For a program or record change, include the program, evidence, amount in base units, eligibility and related-party disclosure. Do not include unpublished vulnerability details, secrets or personal information. Use [private reporting](https://github.com/iceroot-network/.github/security/advisories/new) for vulnerabilities.
+This repository has no formatter or linter today. Keep the style of the file you change.
 
-Read [the program rules](README.md), [the data format](FORMAT.md) and the relevant folder README. Match each filename to its record id. Accepted bounty metadata and the entry share an id. Retain rejected and cancelled records. Do not change a settled record or silently replace a signed link. Add a new link revision and allow seven days. Correct a merged fund record or summary with [a new revision](funds/README.md#corrections).
-
-Run these offline checks before submitting:
+## Before you open a pull request
 
 ```sh
-python3 scripts/validate.py
-python3 scripts/validate.py --examples
-python3 scripts/funds.py
-python3 scripts/funds.py --examples
+python3 scripts/validate.py &&
+python3 scripts/validate.py --examples &&
+python3 scripts/funds.py &&
+python3 scripts/funds.py --examples &&
 python3 -m unittest discover -s tests -v
 ```
 
-For a change to existing history, also run `python3 scripts/validate.py --base <full-base-commit-hash>` and `python3 scripts/funds.py --base <full-base-commit-hash>`. CI runs these comparisons on pull requests and pushes where a prior commit exists. A fund record is final once it is merged, so a push to a working branch skips the second comparison.
+For a change to existing history, also run:
 
-Maintainers check the CLA, ratings, the first complete report, duplicates and root causes, claim authorship, team exclusion, related-party disclosures, signed links and chain evidence. They review pool and program budgets together.
+```sh
+python3 scripts/validate.py --base <full-base-commit-hash>
+python3 scripts/funds.py --base <full-base-commit-hash>
+```
 
-To confirm a claim, [review the current text and calculate its digest](BOT.md#claim-comments). Post `/bounty approve <uid> <comment_id> <digest>` in a new comment at least one second after the last claim update. Re-approve pending claims after edits or if the earlier approval omitted the digest.
+## Program and record changes
 
-New bot records are proposals. Once the listing merges, record its approval URL and UTC merge time. Approving an entry does not sign a payment. Two pool keys must approve each payment separately in the wallet.
+Include the program, the evidence, the amount in base units, eligibility and related-party disclosure.
+Do not include unpublished vulnerability details, secrets or personal information. Use
+[private reporting](https://github.com/iceroot-network/.github/security/advisories/new) for
+vulnerabilities.
 
-The [rate](BOT.md#rates-and-cap-priority) follows the earliest verified UTC arrival of the report or pull request, including the original private report for security issues. Later acceptance and claim edits leave the rate unchanged. Posted tasks keep the announced offer. In one scan, verified acceptance time determines priority under the cap, with ties broken by item URL in ascending order. Older queued rewards go first at rollover. The **Bounty records** workflow is currently disabled.
+Read [the program rules](README.md), [the data format](FORMAT.md) and the folder README. Match each file
+name to its record id. Accepted bounty metadata and the entry share an id. Keep rejected and cancelled
+records. Do not change a settled record or silently replace a signed link: add a new link revision and
+allow seven days. Correct a merged fund record with [a new revision](funds/README.md#corrections).
 
-For a monthly run, review and merge the proposed statement, then record its approval and export the unsigned instructions. Check addresses, network, fees, current balance, finality and memo in the signing tool. Record the final transaction receipt afterward. Paid contributions get a `bounty: paid` label and a record link on their GitHub issue or pull request (the bot adds them with `--notify`).
+## For maintainers
 
-The default branch requires a pull request and a passing `validate` check. The maintainer reviews the diff and merges the pull request. That merge and the passing check on the final commit record the decision. No separate approval is required. Changes to workflows, schemas, scripts, maintainer ids, pool accounts, caps and verification evidence need particular care during review.
+Check the CLA, ratings, the first complete report, duplicates and root causes, claim authorship, team
+exclusion, related-party disclosures, signed links and chain evidence. Review pool and program budgets
+together. Take particular care with workflows, schemas, scripts, maintainer ids, pool accounts, caps and
+verification evidence.
+
+To confirm a claim, [review the current text and calculate its digest](BOT.md#claim-comments). Post
+`/bounty approve <uid> <comment_id> <digest>` in a new comment at least one second after the last claim
+update. Approve pending claims again after edits, or if the earlier approval had no digest.
+
+New bot records are proposals. When the listing merges, record its approval URL and UTC merge time.
+Approving an entry does not sign a payment. Two pool keys must approve each payment separately in the
+wallet.
+
+The [rate](BOT.md#rates-and-cap-priority) follows the earliest verified UTC arrival of the report or pull
+request, including the original private report for security issues. Later acceptance and claim edits do
+not change it. Posted tasks keep the announced offer. In one scan, verified acceptance time decides
+priority under the cap, ties by item URL in ascending order. Older queued rewards go first at rollover.
+The **Bounty records** workflow is currently disabled.
+
+For a monthly run, review and merge the proposed statement, then record its approval and export the
+unsigned instructions. Check addresses, network, fees, current balance, finality and memo in the signing
+tool. Record the final transaction receipt afterwards. Paid contributions get a `bounty: paid` label and
+a record link (the bot adds them with `--notify`).
+
+A pull request needs a passing `validate` check and two maintainer approvals on the newest commit.
+
+## Contributor License Agreement
+
+Sign the IceRoot [Contributor License Agreement](https://github.com/iceroot-network/.github/blob/prod/CLA.md) once, on your first pull request, by commenting with the sentence the CLA check asks for. You keep your copyright. If you contribute for an employer, a client or a school, read
+[this section of the general rules](https://github.com/iceroot-network/.github/blob/prod/CONTRIBUTING.md#contributor-license-agreement)
+**before** you open the pull request.
+
+You cannot earn a bounty until you sign.
+
+Everything in this repository is licensed as the [README](README.md) says.

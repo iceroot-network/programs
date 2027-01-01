@@ -16,8 +16,8 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from schema import Invalid, check, instant, load, loads, require
-from validate import (ROOT, binding_hold, budget_period, mainnet_live, month_end, rates_at, recognition_month,
-                      reserved_for_statement, validate, validate_data)
+from validate import (ROOT, binding_hold, budget_period, comment_key, mainnet_live, month_end, rates_at,
+                      recognition_month, reserved_for_statement, validate, validate_data)
 
 LABELS = {"bounty: critical": "critical", "bounty: high": "high", "bounty: medium": "medium", "bounty: low": "low",
           "bounty: confirmed bug": "bug", "bounty: tier 1": "tier-1", "bounty: tier 2": "tier-2",
@@ -182,6 +182,9 @@ def review_item(api, repo, issue, comments, events, data, config, notes=None):
     source = issue["html_url"]
     if any(b["source"] == source for b in data["bounties"].values()):
         return
+    claims = {comment_key(b["claim_url"]) for b in data["bounties"].values() if b["claim_url"]}
+    if any(comment_key(c.get("html_url")) in claims for c in comments):
+        return
     maintainers = config["maintainer_ids"]
     declared = [label["name"] for label in issue["labels"] if label["name"] in LABELS]
     require(len(declared) == 1, "conflicting or missing rating labels")
@@ -259,7 +262,8 @@ def reserve_item(record, repo, number, data, config, notes):
     source, kind, when = record["source"], record["kind"], record["recorded_at"]
     if any(b["source"] == source for b in data["bounties"].values()):
         return
-    require(all(b["claim_url"] != record["claim_url"] for b in data["bounties"].values()),
+    claim = comment_key(record["claim_url"])
+    require(all(comment_key(b["claim_url"]) != claim for b in data["bounties"].values()),
             "claim comment already recorded for another source")
     program = {"security": "SEC", "bug": "BUG", "contribution": "DEV"}[kind]
     key = next_id(data, program)
@@ -300,11 +304,14 @@ def reserve_item(record, repo, number, data, config, notes):
 def collect_links(comments, data, notes=None, *, config=None, schema=None):
     """Append account history in public post order, independently of claim traversal."""
     staged = defaultdict(list)
-    seen = {b["post_url"] for b in data["bindings"].values()}
+    seen = {comment_key(b["post_url"]) for b in data["bindings"].values()}
     for comment in comments:
         try:
             payload = command(comment, "/bounty link")
-            if payload is None or comment["html_url"] in seen:
+            if payload is None:
+                continue
+            post_url = comment_key(comment["html_url"])
+            if post_url in seen:
                 continue
             require(set(payload) == {"testnet_address", "signed_at", "message", "public_key", "signature"},
                     "unknown or missing link fields")
@@ -313,7 +320,7 @@ def collect_links(comments, data, notes=None, *, config=None, schema=None):
             require(type(uid) is int and uid > 0, "missing numeric link author")
             require(instant(payload["signed_at"]) <= instant(posted), "signed time is after publication")
             staged[uid, posted].append((comment, payload))
-            seen.add(comment["html_url"])
+            seen.add(post_url)
         except (Invalid, KeyError, TypeError) as error:
             if notes is not None:
                 notes.append(f"comment {comment.get('id', '?')}: {error}")
@@ -572,10 +579,11 @@ def main():
         schemas = {folder: load(args.root / "schemas" / f"{kind}.schema.json")
                    for folder, kind in (("entries", "entry"), ("bounties", "bounty"), ("bindings", "binding"))}
         notifications = []
+        prepared_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         notes = [] if args.offline else scan(api, data, config, schemas, notifications)
         notifications.extend(record_notifications(before))
         if args.month:
-            prepare_statement(data, config, args.month, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), notes)
+            prepare_statement(data, config, args.month, prepared_at, notes)
         validate_data(data, config)
         updates = {}
         for folder, records in data.items():

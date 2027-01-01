@@ -236,6 +236,41 @@ class Settlement(unittest.TestCase):
         self.assertEqual(self.close("2030-05")["earned_entries"], [])
         self.assertEqual(march, original)
 
+    def test_approved_rows_can_be_released_but_changes_need_later_approval(self):
+        self.second_payee()
+        march = self.close("2030-03")
+        approve(march)
+        march["approval"]["at"] = "2030-04-02T00:00:00Z"
+        added = march["transactions"].pop()
+        original = copy.deepcopy(march)
+
+        def compare():
+            validate_data(self.data, self.config, True)
+            with patch("validate.subprocess.check_output", side_effect=[
+                    "statements/MONTH-2030-03.json", json.dumps(original)]):
+                history(REPO, "a" * 40, self.data)
+
+        march["transactions"].clear()
+        compare()
+        march["transactions"] = [*original["transactions"], added]
+        for approval in (original["approval"], dict(original["approval"], pull_request="https://example.com/other"),
+                         dict(original["approval"], at="2030-04-01T12:00:00Z"), None):
+            with self.subTest(approval=approval), self.assertRaisesRegex(Invalid, "later approval"):
+                march.update(approval=approval, status="approved" if approval else "proposed")
+                compare()
+        march.update(status="approved", approval=dict(original["approval"], at="2030-04-02T00:00:01Z"))
+        compare()
+
+        march.update(copy.deepcopy(original))
+        self.entry.update(related_party=False, relationship=None)
+        self.data["bounties"]["DEV-0001"].update(related_party=False, relationship=None)
+        self.entry.update(fingerprint=fingerprint(self.entry), memo=memo(self.entry))
+        march["transactions"][0].update(related_party=False, fingerprint=self.entry["fingerprint"], memo=self.entry["memo"])
+        with self.assertRaisesRegex(Invalid, "later approval"):
+            compare()
+        march["approval"]["at"] = "2030-04-03T00:00:00Z"
+        compare()
+
     def test_no_early_credit_or_earning_and_no_rewrite_of_approved_lists(self):
         march = self.close("2030-03")
         approve(march)
