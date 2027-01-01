@@ -100,6 +100,28 @@ class Funds(unittest.TestCase):
         self.refused(f"closing balance must be {balance}", lambda: self.summary.update(closing_balance=str(balance + 1)))
         self.refused("opening balance must be 0", lambda: self.summary.update(opening_balance="1"))
 
+    def test_an_expenditure_names_no_more_than_the_transfer_paid_the_address(self):
+        half = int(self.grant["amount"]) // 2
+        library, other = "example-library-account", "example-other-account"
+
+        def shares(first, *claims):
+            """Pay the first address `first` and the other one the rest, and file one expenditure per claim."""
+            self.grant["transfer"]["recipients"] = [{"address": library, "amount": str(first)},
+                                                    {"address": other, "amount": str(2 * half - first)}]
+            del self.records["EF-0002"]
+            for number, (address, amount) in enumerate(claims, 2):
+                self.file(self.payment, f"EF-{number:04d}", amount=str(amount), sources=[{"record": "EF-0001", "amount": str(amount)}])
+                self.records[f"EF-{number:04d}"]["expenditure"]["recipient"]["value"] = address
+
+        self.refused("EF-0002: the transfer paid this address less", lambda: shares(1, (library, 2 * half)))
+        self.refused("EF-0002: the transfer paid this address less", lambda: shares(half, (library, half + 1), (other, half - 1)))
+        self.refused("EF-0003: the transfer paid this address less", lambda: shares(half, (library, half), (library, half)))
+        for first, claims in ((half, ((library, half), (other, half))), (1, ((library, 1), (other, 2 * half - 1))),
+                              (half, ((library, 1), (library, half - 1), (other, half)))):
+            self.setUp()
+            shares(first, *claims)
+            self.valid()
+
     def test_exchange_deposit_is_not_a_conversion(self):
         del self.records["DF-0002"], self.records["DF-0003"]
         self.summary.update(totals({"DF-0001": self.deposit}))

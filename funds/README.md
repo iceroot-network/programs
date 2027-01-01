@@ -61,7 +61,7 @@ One JSON file per record in `records/`, named by its id. Encoding, base units an
 
 The recipients never include the fund account itself, because ROOT that returns to it has not left the fund.
 
-- `payee`: the recipients receive the ROOT as payment. `expenditure` records must cover the full amount before the quarter is summarized.
+- `payee`: the recipients receive the ROOT as payment. `expenditure` records must cover the full amount before the quarter is summarized. Records that name an address add up to no more than the transfer paid that address.
 - `exchange`: an exchange or another conversion service.
 - `mono-labs`: an account of Mono Labs R&D LLC.
 

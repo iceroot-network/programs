@@ -68,6 +68,7 @@ def totals(records):
 def check_records(accounts, records, mainnet_at, published, examples=False):
     """Check each record and the links between them. Returns the ROOT that later records use, by source."""
     used, transactions = defaultdict(int), set()
+    named = defaultdict(int)
     for key, record in records.items():
         require([name for name in SOURCES if record[name]] == [record["kind"]], f"{key}: kind and details disagree")
     for key, record in records.items():
@@ -108,9 +109,12 @@ def check_records(accounts, records, mainnet_at, published, examples=False):
             require(step in SOURCES[kind], f"{key}: {kind} cannot draw on {step}")
             if step == "transfer to payee":
                 require(origin["relationship"] == record["relationship"], f"{key}: relationship differs from the transfer")
-                require(recipient["type"] != "address"
-                        or recipient["value"] in {r["address"] for r in origin["transfer"]["recipients"]},
-                        f"{key}: the transfer did not pay this address")
+                if recipient["type"] == "address":
+                    received = {r["address"]: int(r["amount"]) for r in origin["transfer"]["recipients"]}
+                    require(recipient["value"] in received, f"{key}: the transfer did not pay this address")
+                    named[source["record"], recipient["value"]] += int(source["amount"])
+                    require(named[source["record"], recipient["value"]] <= received[recipient["value"]],
+                            f"{key}: the transfer paid this address less")
             require(instant(origin["at"]) <= instant(record["at"]), f"{key}: source is later than the record")
             used[source["record"]] += int(source["amount"])
     for key, total in used.items():
