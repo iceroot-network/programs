@@ -199,10 +199,16 @@ def review_item(api, repo, issue, comments, events, data, config, notes=None):
     require(uid not in config["team_ids"], "team members cannot earn")
     require(trusted_label(issue, events, "bounty: approved", maintainers) or duplicate,
             "maintainer acceptance label missing")
-    if kind == "contribution" and rating not in {"posted", "credit", "none"}:
+    # Duplicate, credit and rejected records reserve an id but earn nothing, so
+    # they must be recordable for work that was closed without merging.
+    nonpayable = duplicate or rating in {"credit", "none"}
+    if kind == "contribution" and rating not in {"posted", "credit", "none"} and not duplicate:
         require("pull_request" in issue, "contribution reward needs a merged pull request")
     accepted_at = None
-    if "pull_request" in issue:
+    if nonpayable and not security:
+        require(issue["state"] == "closed", "duplicate, credit or rejected item must be closed")
+        accepted_at = issue.get("closed_at")
+    elif "pull_request" in issue:
         pull = api.request(f"/repos/{repo}/pulls/{issue['number']}")
         require(pull.get("merged_at"), "pull request is not merged")
         accepted_at = pull["merged_at"]
