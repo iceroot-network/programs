@@ -8,11 +8,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from bot import collect_links, prepare_statement
 from schema import Invalid, check, instant, load
 from validate import (ROOT, address, binding_at, budget_period, fingerprint, history,
                       manifest_hash, memo, validate, validate_data)
 from prepare import export_statement, genesis_manifest
 from support import blank_live
+from test_settlement import approve, settle
 
 REPO = Path(__file__).resolve().parents[1]
 CONFIGS = ("config.json", "tests/example-config.json")
@@ -199,14 +201,61 @@ class Records(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "seven-day wait ended"):
             binding_at(self.binding, 9999999999, "2030-01-07T23:59:59Z", self.data["bindings"], self.config)
 
+    def collect_change(self, posted):
+        payload = {k: self.binding[k] for k in ("testnet_address", "signed_at", "message", "public_key", "signature")}
+        payload["message"] = payload["message"].replace(payload["signed_at"], posted)
+        payload["signed_at"] = posted
+        comment = {"id": 27, "html_url": "https://example.com/change", "user": {"id": self.binding["github_user_id"]},
+                   "created_at": posted, "updated_at": posted, "body": "/bounty link\n" + json.dumps(payload)}
+        notes = []
+        with patch("bot.validate_data", side_effect=lambda data, config: validate_data(data, config, True)):
+            collect_links([comment], self.data, notes, config=self.config)
+        self.assertEqual(notes, [])
+        self.assertEqual(self.data["bindings"]["LINK-9999999999-0002"]["previous"], self.binding["id"])
+
     def test_changed_link_requires_full_wait(self):
-        changed = copy.deepcopy(self.binding)
-        changed.update(id="LINK-9999999999-0002", previous=self.binding["id"], posted_at="2030-03-30T00:00:00Z",
-                       signed_at="2030-03-30T00:00:00Z", effective_at="2030-04-06T00:00:00Z",
-                       mainnet=None, verification=None, status="pending")
-        changed["message"] = changed["message"].replace("2030-01-01", "2030-03-30")
-        self.data["bindings"][changed["id"]] = changed
-        self.invalid("newer account link")
+        self.collect_change("2030-03-31T00:00:00Z")
+        statement = self.data["statements"]["MONTH-2030-03"]
+        approve(statement)
+        validate_data(self.data, self.config, True)
+        now = "2030-04-02T00:00:00Z"
+        with self.assertRaisesRegex(Invalid, "held.*DEV-0001.*newer account link"):
+            export_statement(self.data, self.config, statement["id"], now)
+        self.data["statements"].clear()
+        notes = []
+        prepare_statement(self.data, self.config, statement["month"], now, notes)
+        self.assertEqual(self.data["statements"][statement["id"]]["transactions"], [])
+        self.assertIn("DEV-0001 held: a newer account link", notes[0])
+
+    def test_receipt_survives_a_change_in_either_recording_order(self):
+        original = self.data
+        for first in ("link", "receipt"):
+            with self.subTest(first=first):
+                self.data = copy.deepcopy(original)
+                statement = self.data["statements"]["MONTH-2030-03"]
+                approve(statement)
+                export_statement(self.data, self.config, statement["id"], statement["prepared_at"])
+                posted = "2030-04-01T00:30:00Z"
+                if first == "link":
+                    self.collect_change(posted)
+                settle(self.data, "DEV-0001", "2030-04-01T01:00:00Z")
+                validate_data(self.data, self.config, True)
+                if first == "receipt":
+                    statement["status"] = "paid"
+                    self.collect_change(posted)
+                else:
+                    with self.assertRaisesRegex(Invalid, "already settled"):
+                        export_statement(self.data, self.config, statement["id"], "2030-04-02T00:00:00Z")
+
+    def test_receipt_uses_the_link_at_preparation(self):
+        statement = self.data["statements"]["MONTH-2030-03"]
+        approve(statement)
+        export_statement(self.data, self.config, statement["id"], statement["prepared_at"])
+        self.binding.update(status="revoked", revoked_at="2030-04-01T00:30:00Z")
+        settle(self.data, "DEV-0001", "2030-04-01T01:00:00Z")
+        validate_data(self.data, self.config, True)
+        self.binding["revoked_at"] = statement["prepared_at"]
+        self.invalid("not verified at payment time")
 
     def test_wrong_post_author(self):
         self.binding["post_author_id"] = 1234568
@@ -285,15 +334,37 @@ class Records(unittest.TestCase):
 
     def test_frozen_genesis_rechecks_pending_links(self):
         self.data["statements"].clear()
-        change = dict(self.binding, id="LINK-9999999999-0002", previous=self.binding["id"], status="pending",
-                      posted_at="2030-02-25T00:00:00Z", effective_at="2030-03-04T00:00:00Z",
-                      post_url="https://example.com/change", verification=None, mainnet=None)
-        self.data["bindings"][change["id"]] = change
-        validate_data(self.data, self.config, True)
+        original = self.data
+        for posted, moment in (("2030-02-19T00:00:00Z", "cutoff"), ("2030-02-25T00:00:00Z", "mainnet_at"),
+                               (self.config["mainnet_at"], "mainnet_at")):
+            with self.subTest(posted=posted):
+                self.data = copy.deepcopy(original)
+                self.collect_change(posted)
+                manifest = self.data["genesis"]["GENESIS-EXAMPLE"]
+                draft = json.dumps(manifest)
+                manifest["status"] = "frozen"
+                manifest["sha256"] = manifest_hash(manifest)
+                validate_data(self.data, self.config, True)
+                path = "genesis/GENESIS-EXAMPLE.json"
+                for base in ([""], [path, draft]):
+                    with patch("validate.subprocess.check_output", side_effect=base):
+                        with self.assertRaisesRegex(Invalid, f"DEV-0002.*{moment}.*newer account link"):
+                            history(REPO, "a" * 40, self.data, self.config)
+
+    def test_link_read_after_freeze_only_holds_later_rewards(self):
+        self.data["statements"].clear()
         manifest = self.data["genesis"]["GENESIS-EXAMPLE"]
         manifest["status"] = "frozen"
         manifest["sha256"] = manifest_hash(manifest)
-        self.invalid("DEV-0002.*mainnet_at.*newer account link")
+        frozen = json.dumps(manifest)
+        self.collect_change("2030-02-25T00:00:00Z")
+        with patch("validate.subprocess.check_output", side_effect=["genesis/GENESIS-EXAMPLE.json", frozen]):
+            history(REPO, "a" * 40, self.data, self.config)
+        self.assertEqual(manifest, json.loads(frozen))
+        notes = []
+        prepare_statement(self.data, self.config, "2030-03", "2030-04-01T00:00:00Z", notes)
+        self.assertEqual(self.data["statements"]["MONTH-2030-03"]["transactions"], [])
+        self.assertIn("DEV-0001 held: a newer account link", notes[0])
 
     def test_genesis_and_monthly_no_double_payment(self):
         manifest = self.data["genesis"]["GENESIS-EXAMPLE"]
@@ -413,7 +484,8 @@ class Records(unittest.TestCase):
         second.update(id="DEV-0999", source="https://github.com/iceroot-network/programs/issues/2", status="rejected",
                       rating="none", amount="0", entry=None)
         self.data["bounties"]["DEV-0999"] = second
-        for link in (first["claim_url"], "https://github.com/IceRoot-Network/Programs/issues/1#issuecomment-100"):
+        for link in (first["claim_url"], "https://github.com/IceRoot-Network/Programs/issues/1#issuecomment-100",
+                     "https://github.com/iceroot-network/renamed/issues/1#issuecomment-100"):
             with self.subTest(link):
                 second["claim_url"] = link
                 with self.assertRaisesRegex(Invalid, "claim comment has more than one bounty record"):

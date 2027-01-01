@@ -44,7 +44,7 @@ def item(number, claimed, user=123, *, body=CLAIM, edited=None):
              "pull_request": {}, "labels": [{"name": "bounty: tier 3"}, {"name": "bounty: approved"}]}
     events = [{"id": number * 10 + i, "event": "labeled", "actor": {"id": 42}, "label": label,
                "created_at": claimed} for i, label in enumerate(issue["labels"])]
-    claim = {"id": number * 100, "user": {"id": user}, "html_url": url + "#issuecomment-1", "created_at": claimed,
+    claim = {"id": number * 100, "user": {"id": user}, "html_url": url + f"#issuecomment-{number * 100}", "created_at": claimed,
              "updated_at": edited or claimed, "body": body}
     approved = (instant(claim["updated_at"]) + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     approval = {"id": number * 100 + 1, "user": {"id": 42}, "created_at": approved, "updated_at": approved,
